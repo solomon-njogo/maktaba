@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -12,7 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GenrePicker } from '@/components/genre-picker';
@@ -101,16 +101,24 @@ function findMatchingLibraryBook(
   });
 }
 
+function firstParam(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value[0] ?? '';
+  return value ?? '';
+}
+
 export default function AddScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const params = useLocalSearchParams<{ q?: string; isbn?: string }>();
+  const paramQ = firstParam(params.q);
+  const paramIsbn = firstParam(params.isbn);
   const { books, refresh } = useLibrary();
   const canScan = useCameraAvailable();
 
-  const [mode, setMode] = useState<AddMode>('search');
+  const [mode, setMode] = useState<AddMode>(paramIsbn ? 'isbn' : 'search');
 
   // --- Global catalog search state ---
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(paramQ);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchResults, setSearchResults] = useState<CatalogSearchCandidate[]>(
@@ -118,6 +126,7 @@ export default function AddScreen() {
   );
   const [hasSearched, setHasSearched] = useState(false);
   const searchAbortRef = useRef<AbortController | null>(null);
+  const bootstrappedParams = useRef(false);
 
   // Selected search candidate review/edit state
   const [selected, setSelected] = useState<CatalogSearchCandidate | null>(null);
@@ -132,7 +141,7 @@ export default function AddScreen() {
   const [savingCandidate, setSavingCandidate] = useState(false);
 
   // --- ISBN / Scan state ---
-  const [isbnRaw, setIsbnRaw] = useState('');
+  const [isbnRaw, setIsbnRaw] = useState(paramIsbn);
   const [lookupResult, setLookupResult] =
     useState<FormattedBookResponse | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
@@ -337,6 +346,71 @@ export default function AddScreen() {
       setLookingUp(false);
     }
   }
+
+  useEffect(() => {
+    if (bootstrappedParams.current) return;
+    if (!paramQ && !paramIsbn) return;
+    bootstrappedParams.current = true;
+
+    if (paramIsbn && isLookupReadyIsbn(cleanIsbnString(paramIsbn))) {
+      setMode('isbn');
+      void (async () => {
+        setLookingUp(true);
+        setLookupError(null);
+        try {
+          const book = await lookupBook(cleanIsbnString(paramIsbn));
+          setLookupResult(book);
+          setTitle(book.Title);
+          setAuthor(book.Author);
+          setGenre(book.Genre ?? '');
+          setDescription(book.Description ?? '');
+        } catch (error) {
+          setLookupError(
+            error instanceof ApiError
+              ? error.message
+              : error instanceof Error
+                ? error.message
+                : 'Lookup failed.'
+          );
+        } finally {
+          setLookingUp(false);
+        }
+      })();
+      return;
+    }
+
+    if (paramQ.trim().length >= 2) {
+      setMode('search');
+      void (async () => {
+        searchAbortRef.current?.abort();
+        const controller = new AbortController();
+        searchAbortRef.current = controller;
+        setSearching(true);
+        setSearchError(null);
+        setHasSearched(true);
+        try {
+          const response = await searchCatalog(
+            paramQ.trim(),
+            12,
+            controller.signal
+          );
+          setSearchResults(response.results);
+        } catch (error) {
+          if (error instanceof Error && error.name === 'AbortError') return;
+          setSearchError(
+            error instanceof ApiError
+              ? error.message
+              : error instanceof Error
+                ? error.message
+                : 'Catalog search failed.'
+          );
+          setSearchResults([]);
+        } finally {
+          setSearching(false);
+        }
+      })();
+    }
+  }, [paramQ, paramIsbn]);
 
   async function handleConvertToBuy() {
     if (!matchingToBuy?.ISBN || !cleanedIsbn) return;

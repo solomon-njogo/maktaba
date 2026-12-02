@@ -1,16 +1,20 @@
-import { useState } from "react";
+import { useMemo, useState } from 'react';
 import {
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   View,
-} from "react-native";
-import { Link, useRouter } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useLibrary, usePendingQueue } from "@/components/library-provider";
+import { useLibrary, usePendingQueue } from '@/components/library-provider';
+import { BookRow } from '@/components/ui/book-row';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { Section } from '@/components/ui/section';
 import {
   ACCENT,
   BORDER,
@@ -18,8 +22,12 @@ import {
   INK,
   MUTED,
   PAPER,
-} from "@/constants/MaktabaPalette";
-import { countDestinations, pickReadingCard, shelfCounts } from "@/lib/shelf";
+} from '@/constants/MaktabaPalette';
+import {
+  bookMatchesQuery,
+  booksWaitingToStart,
+  booksWithStatus,
+} from '@/lib/shelf';
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
@@ -27,9 +35,22 @@ export default function HomeScreen() {
   const { books, ready, syncNow } = useLibrary();
   const { status } = usePendingQueue();
   const [refreshing, setRefreshing] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState('');
   const pendingCount = status.pendingCount;
-  const counts = shelfCounts(books);
-  const reading = pickReadingCard(books);
+
+  const readingBooks = useMemo(
+    () => booksWithStatus(books, 'Reading'),
+    [books]
+  );
+  const nextBooks = useMemo(() => booksWaitingToStart(books), [books]);
+
+  const searchResults = useMemo(() => {
+    if (!query.trim()) return [];
+    return [...readingBooks, ...nextBooks].filter((book) =>
+      bookMatchesQuery(book, query)
+    );
+  }, [readingBooks, nextBooks, query]);
 
   async function handleRefresh() {
     setRefreshing(true);
@@ -40,20 +61,26 @@ export default function HomeScreen() {
     }
   }
 
-  const countByKey: Record<string, number> = {
-    shelf: counts.shelf,
-    borrowed: counts.borrowed,
-    tbr: counts.tbr,
-    toBuy: counts.toBuy,
-  };
+  function toggleSearch() {
+    setSearchOpen((open) => {
+      if (open) setQuery('');
+      return !open;
+    });
+  }
+
+  const showSearchResults = searchOpen && query.trim().length > 0;
 
   return (
     <ScrollView
       style={styles.root}
       contentContainerStyle={[
         styles.content,
-        { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 24 },
+        {
+          paddingTop: insets.top + 12,
+          paddingBottom: insets.bottom + 100,
+        },
       ]}
+      keyboardShouldPersistTaps="handled"
       refreshControl={
         <RefreshControl
           refreshing={refreshing || status.syncing}
@@ -62,7 +89,16 @@ export default function HomeScreen() {
           colors={[ACCENT]}
         />
       }>
-      <Text style={styles.brand}>Maktaba</Text>
+      <View style={styles.headerPad}>
+        <ScreenHeader
+          title="Books"
+          searchOpen={searchOpen}
+          searchQuery={query}
+          searchPlaceholder="Search reading & next…"
+          onToggleSearch={toggleSearch}
+          onChangeQuery={setQuery}
+        />
+      </View>
 
       {status.lastError && pendingCount === 0 ? (
         <Pressable
@@ -82,68 +118,113 @@ export default function HomeScreen() {
       {pendingCount > 0 ? (
         <Pressable
           accessibilityRole="button"
-          onPress={() => router.push("/pending")}
+          onPress={() => router.push('/pending')}
           style={({ pressed }) => [
             styles.pendingBanner,
             pressed && styles.cardPressed,
           ]}>
           <Text style={styles.pendingBannerTitle}>
-            {pendingCount} change{pendingCount === 1 ? "" : "s"} waiting to sync
+            {pendingCount} change{pendingCount === 1 ? '' : 's'} waiting to sync
           </Text>
           <Text style={styles.pendingBannerHint}>Tap to review the queue</Text>
         </Pressable>
       ) : null}
 
-      <Pressable
-        accessibilityRole="button"
-        disabled={!reading?.ISBN}
-        onPress={() => {
-          if (reading?.ISBN) router.push(`/books/${reading.ISBN}`);
-        }}
-        style={({ pressed }) => [
-          styles.readingCard,
-          pressed && reading?.ISBN && styles.cardPressed,
-        ]}>
-        <Text style={styles.sectionLabel}>Currently reading</Text>
-        {reading ? (
-          <>
-            <Text style={styles.bookTitle} numberOfLines={2}>
-              {reading.Title}
-            </Text>
-            <Text style={styles.bookAuthor} numberOfLines={1}>
-              {reading.Author}
-            </Text>
-          </>
-        ) : (
-          <Text style={styles.placeholder}>
-            {!ready || (status.syncing && books.length === 0)
-              ? "Loading your library…"
-              : "No book in progress"}
-          </Text>
-        )}
-      </Pressable>
+      {showSearchResults ? (
+        <View style={styles.listPad}>
+          {searchResults.length === 0 ? (
+            <Text style={styles.empty}>No books match your search.</Text>
+          ) : (
+            searchResults.map((book) => (
+              <BookRow
+                key={book.ISBN ?? book.id ?? book.Title}
+                title={book.Title}
+                author={book.Author}
+                coverUrl={book.coverUrl ?? book.Thumbnail}
+                subtitle={book.Status}
+                onPress={() => {
+                  if (book.ISBN) router.push(`/books/${book.ISBN}`);
+                }}
+              />
+            ))
+          )}
+        </View>
+      ) : (
+        <>
+          <Section title="Reading">
+            {!ready || (status.syncing && books.length === 0) ? (
+              <Text style={[styles.empty, styles.sectionPad]}>
+                Loading your library…
+              </Text>
+            ) : readingBooks.length === 0 ? (
+              <Text style={[styles.empty, styles.sectionPad]}>
+                No book in progress
+              </Text>
+            ) : (
+              <View>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.carousel}>
+                  {readingBooks.map((book) => {
+                    const coverUri = book.coverUrl ?? book.Thumbnail;
+                    return (
+                      <Pressable
+                        key={book.ISBN ?? book.id ?? book.Title}
+                        accessibilityRole="button"
+                        onPress={() => {
+                          if (book.ISBN) router.push(`/books/${book.ISBN}`);
+                        }}
+                        style={({ pressed }) => [
+                          styles.coverCard,
+                          pressed && styles.cardPressed,
+                        ]}>
+                        {coverUri ? (
+                          <Image
+                            source={{ uri: coverUri }}
+                            style={styles.heroCover}
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <View style={[styles.heroCover, styles.coverPlaceholder]}>
+                            <Text style={styles.coverPlaceholderText}>Book</Text>
+                          </View>
+                        )}
+                        <Text style={styles.coverTitle} numberOfLines={2}>
+                          {book.Title}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+                <View style={styles.shelf} />
+              </View>
+            )}
+          </Section>
 
-      <Text style={styles.sectionLabel}>Your library</Text>
-      <View style={styles.tiles}>
-        {countDestinations.map((dest) => (
-          <Pressable
-            key={dest.key}
-            accessibilityRole="button"
-            onPress={() => router.push(dest.href)}
-            style={({ pressed }) => [styles.tile, pressed && styles.cardPressed]}>
-            <Text style={styles.tileCount}>{countByKey[dest.key] ?? 0}</Text>
-            <Text style={styles.tileLabel}>{dest.label}</Text>
-          </Pressable>
-        ))}
-      </View>
-
-      <View style={styles.footer}>
-        <Link href="/design-system" asChild>
-          <Pressable accessibilityRole="link" hitSlop={8}>
-            <Text style={styles.footerLink}>Design system</Text>
-          </Pressable>
-        </Link>
-      </View>
+          <Section title="Next">
+            <View style={styles.listPad}>
+              {nextBooks.length === 0 ? (
+                <Text style={styles.empty}>
+                  Your next-up shelf is empty. Add a title from Discovery.
+                </Text>
+              ) : (
+                nextBooks.map((book) => (
+                  <BookRow
+                    key={book.ISBN ?? book.id ?? book.Title}
+                    title={book.Title}
+                    author={book.Author || 'Unknown author'}
+                    coverUrl={book.coverUrl ?? book.Thumbnail}
+                    onPress={() => {
+                      if (book.ISBN) router.push(`/books/${book.ISBN}`);
+                    }}
+                  />
+                ))
+              )}
+            </View>
+          </Section>
+        </>
+      )}
     </ScrollView>
   );
 }
@@ -155,29 +236,31 @@ const styles = StyleSheet.create({
   },
   content: {
     flexGrow: 1,
+  },
+  headerPad: {
     paddingHorizontal: 20,
   },
-  brand: {
-    fontSize: 32,
-    fontWeight: "700",
-    color: INK,
-    letterSpacing: -0.5,
-    marginBottom: 24,
+  sectionPad: {
+    paddingHorizontal: 20,
+  },
+  listPad: {
+    paddingHorizontal: 20,
   },
   errorBanner: {
-    backgroundColor: "#FDF5F5",
+    backgroundColor: '#FDF5F5',
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#E5C4C4",
+    borderColor: '#E5C4C4',
     padding: 14,
+    marginHorizontal: 20,
     marginBottom: 16,
     borderLeftWidth: 4,
-    borderLeftColor: "#8B3A3A",
+    borderLeftColor: '#8B3A3A',
   },
   errorBannerTitle: {
     fontSize: 15,
-    fontWeight: "600",
-    color: "#8B3A3A",
+    fontWeight: '600',
+    color: '#8B3A3A',
     marginBottom: 4,
   },
   errorBannerHint: {
@@ -190,13 +273,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: BORDER,
     padding: 14,
+    marginHorizontal: 20,
     marginBottom: 16,
     borderLeftWidth: 4,
     borderLeftColor: MUTED,
   },
   pendingBannerTitle: {
     fontSize: 16,
-    fontWeight: "600",
+    fontWeight: '600',
     color: INK,
     marginBottom: 4,
   },
@@ -204,78 +288,57 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: MUTED,
   },
-  sectionLabel: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: MUTED,
-    textTransform: "uppercase",
-    letterSpacing: 0.6,
-    marginBottom: 8,
+  carousel: {
+    paddingHorizontal: 20,
+    gap: 14,
+    paddingBottom: 8,
   },
-  readingCard: {
+  coverCard: {
+    width: 120,
+  },
+  heroCover: {
+    width: 120,
+    height: 180,
+    borderRadius: 10,
     backgroundColor: CARD,
-    borderRadius: 12,
     borderWidth: 1,
     borderColor: BORDER,
-    padding: 16,
-    marginBottom: 28,
-    minHeight: 100,
-    justifyContent: "center",
   },
-  bookTitle: {
-    fontSize: 20,
-    fontWeight: "600",
+  coverPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  coverPlaceholderText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: MUTED,
+    textTransform: 'uppercase',
+  },
+  coverTitle: {
+    marginTop: 8,
+    fontSize: 13,
+    fontWeight: '600',
     color: INK,
-    marginBottom: 4,
+    lineHeight: 17,
   },
-  bookAuthor: {
+  shelf: {
+    marginHorizontal: 20,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: BORDER,
+    marginTop: -2,
+    marginBottom: 4,
+    shadowColor: '#2C2416',
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  empty: {
     fontSize: 15,
     color: MUTED,
-  },
-  placeholder: {
-    fontSize: 16,
-    color: MUTED,
-    fontStyle: "italic",
-  },
-  tiles: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 12,
-  },
-  tile: {
-    width: "47%",
-    flexGrow: 1,
-    backgroundColor: CARD,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: BORDER,
-    paddingVertical: 20,
-    paddingHorizontal: 16,
-    alignItems: "center",
-  },
-  tileCount: {
-    fontSize: 28,
-    fontWeight: "700",
-    color: INK,
-    marginBottom: 4,
-  },
-  tileLabel: {
-    fontSize: 14,
-    fontWeight: "500",
-    color: MUTED,
+    lineHeight: 22,
   },
   cardPressed: {
     opacity: 0.92,
-  },
-  footer: {
-    flex: 1,
-    justifyContent: "flex-end",
-    alignItems: "center",
-    paddingTop: 24,
-  },
-  footerLink: {
-    fontSize: 13,
-    color: MUTED,
-    textDecorationLine: "underline",
   },
 });

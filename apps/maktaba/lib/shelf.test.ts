@@ -162,6 +162,11 @@ describe("path screens", () => {
     assert.equal(showsPhoneBar("/library"), true)
   })
 
+  it("opens Discovery from /discovery and shows the phone bar", () => {
+    assert.equal(screenForPath("/discovery"), "discovery")
+    assert.equal(showsPhoneBar("/discovery"), true)
+  })
+
   it("hides the phone bar until the path is known", () => {
     assert.equal(screenForPath(""), "not-found")
     assert.equal(showsPhoneBar(""), false)
@@ -186,13 +191,13 @@ describe("path screens", () => {
     assert.equal(showsPhoneBar("/design-system"), true)
   })
 
-  it("lists only Home, Add, and Library as destinations", () => {
+  it("lists Home, Library, and Discovery as destinations", () => {
     assert.deepEqual(
       destinations.map((item) => ({ href: item.href, label: item.label })),
       [
         { href: "/", label: "Home" },
-        { href: "/add", label: "Add" },
         { href: "/library", label: "Library" },
+        { href: "/discovery", label: "Discovery" },
       ]
     )
   })

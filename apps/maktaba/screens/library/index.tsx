@@ -14,6 +14,11 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useLibrary, type LibraryFilters } from '@/components/library-provider';
+import { BookRow } from '@/components/ui/book-row';
+import { ReadlistRow } from '@/components/ui/readlist-row';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { Section } from '@/components/ui/section';
+import { StatusShelfCard } from '@/components/ui/status-shelf-card';
 import {
   ACCENT,
   BORDER,
@@ -21,50 +26,42 @@ import {
   INK,
   MUTED,
   PAPER,
+  STATUS_COLORS,
 } from '@/constants/MaktabaPalette';
+import type { LocalBook } from '@/lib/offline/types';
 import {
+  bookMatchesQuery,
+  booksWithStatus,
+  coverSources,
+  groupBooksByGenre,
   libraryViewCounts,
   libraryViewForFilters,
   libraryViews,
 } from '@/lib/shelf';
-import type { LocalBook } from '@/lib/offline/types';
-
-function bookMatchesQuery(book: LocalBook, query: string) {
-  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (terms.length === 0) return true;
-
-  const haystack = [
-    book.Title,
-    book.Author,
-    book.ISBN,
-    book.Genre,
-    book.BorrowedBy,
-    book.Status,
-  ]
-    .filter(Boolean)
-    .join(' ')
-    .toLowerCase();
-
-  return terms.every((term) => haystack.includes(term));
-}
 
 type Props = {
   title?: string;
   description?: string;
   filters?: LibraryFilters;
+  /** When true (default for tab), show Status / Readlists / Wishlist overview. */
+  overview?: boolean;
 };
 
 export default function LibraryScreen({
   title = 'Library',
   description = 'Every book in your catalog.',
   filters,
+  overview,
 }: Props) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { books: allBooks, ready, status, syncNow } = useLibrary();
   const { books } = useLibrary(filters);
   const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+
+  const isOverview = overview ?? !filters;
 
   async function handleRefresh() {
     setRefreshing(true);
@@ -82,9 +79,24 @@ export default function LibraryScreen({
     [books, query]
   );
 
-  const countLabel = ready
-    ? `${books.length} ${books.length === 1 ? 'book' : 'books'}`
-    : null;
+  const readingBooks = useMemo(
+    () => booksWithStatus(allBooks, 'Reading'),
+    [allBooks]
+  );
+  const tbrBooks = useMemo(() => booksWithStatus(allBooks, 'TBR'), [allBooks]);
+  const doneBooks = useMemo(() => booksWithStatus(allBooks, 'Done'), [allBooks]);
+  const wishlist = useMemo(
+    () => booksWithStatus(allBooks, 'To-Buy'),
+    [allBooks]
+  );
+  const readlists = useMemo(() => groupBooksByGenre(allBooks), [allBooks]);
+
+  const overviewSearchResults = useMemo(() => {
+    if (!query.trim()) return [];
+    return allBooks.filter(
+      (book) => !book.deleted && bookMatchesQuery(book, query)
+    );
+  }, [allBooks, query]);
 
   function emptyMessage() {
     if (query.trim()) {
@@ -105,128 +117,289 @@ export default function LibraryScreen({
     if (filters?.status === 'To-Buy') {
       return 'No titles on your to-buy list.';
     }
-    return 'Your library is empty. Add a book from the Add tab.';
+    return 'Your library is empty. Tap + to add a book.';
+  }
+
+  function toggleSearch() {
+    setSearchOpen((open) => {
+      if (open) setQuery('');
+      return !open;
+    });
+  }
+
+  function openGenreSearch(genre: string) {
+    setSearchOpen(true);
+    setQuery(genre);
+  }
+
+  const showOverviewSearch = isOverview && searchOpen && query.trim().length > 0;
+
+  if (!isOverview) {
+    return (
+      <View style={[styles.root, { paddingBottom: insets.bottom + 16 }]}>
+        <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+          {title ? <Text style={styles.shelfTitle}>{title}</Text> : null}
+          <Text style={styles.description}>{description}</Text>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipRow}>
+            {libraryViews.map((view) => {
+              const active = activeView === view.key;
+              return (
+                <Pressable
+                  key={view.key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => router.push(view.href)}
+                  style={[styles.chip, active && styles.chipActive]}>
+                  <Text
+                    style={[styles.chipLabel, active && styles.chipLabelActive]}>
+                    {view.label}
+                  </Text>
+                  {ready ? (
+                    <Text
+                      style={[
+                        styles.chipCount,
+                        active && styles.chipCountActive,
+                      ]}>
+                      {counts[view.key]}
+                    </Text>
+                  ) : null}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search title, author, ISBN…"
+            placeholderTextColor={MUTED}
+            autoCapitalize="none"
+            autoCorrect={false}
+            clearButtonMode="while-editing"
+            style={styles.search}
+          />
+
+          {status.lastError ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void handleRefresh()}
+              style={styles.syncErrorRow}>
+              <Text style={styles.syncErrorText}>
+                Sync error: {status.lastError} · Tap to retry
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+
+        {!ready || (status.syncing && allBooks.length === 0) ? (
+          <View style={styles.centered}>
+            <ActivityIndicator color={ACCENT} />
+            <Text style={styles.muted}>Loading library…</Text>
+          </View>
+        ) : visibleBooks.length === 0 ? (
+          <ScrollView
+            style={styles.emptyScroll}
+            contentContainerStyle={styles.emptyScrollContent}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing || status.syncing}
+                onRefresh={() => void handleRefresh()}
+                tintColor={ACCENT}
+                colors={[ACCENT]}
+              />
+            }>
+            <Text style={styles.empty}>{emptyMessage()}</Text>
+          </ScrollView>
+        ) : (
+          <FlatList
+            data={visibleBooks}
+            keyExtractor={(item) => item.ISBN ?? item.id ?? item.Title}
+            contentContainerStyle={styles.listContent}
+            keyboardShouldPersistTaps="handled"
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing || status.syncing}
+                onRefresh={() => void handleRefresh()}
+                tintColor={ACCENT}
+                colors={[ACCENT]}
+              />
+            }
+            renderItem={({ item }) => <ShelfBookRow book={item} />}
+          />
+        )}
+      </View>
+    );
   }
 
   return (
-    <View style={[styles.root, { paddingBottom: insets.bottom + 16 }]}>
-      <View style={styles.header}>
-        {title ? <Text style={styles.title}>{title}</Text> : null}
-        <Text style={styles.description}>
-          {countLabel ? (
-            <Text style={styles.countInline}>{countLabel} · </Text>
-          ) : null}
-          {description}
-        </Text>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipRow}>
-          {libraryViews.map((view) => {
-            const active = activeView === view.key;
-            return (
-              <Pressable
-                key={view.key}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                onPress={() => router.push(view.href)}
-                style={[styles.chip, active && styles.chipActive]}>
-                <Text style={[styles.chipLabel, active && styles.chipLabelActive]}>
-                  {view.label}
-                </Text>
-                {ready ? (
-                  <Text
-                    style={[
-                      styles.chipCount,
-                      active && styles.chipCountActive,
-                    ]}>
-                    {counts[view.key]}
-                  </Text>
-                ) : null}
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Search title, author, ISBN…"
-          placeholderTextColor={MUTED}
-          autoCapitalize="none"
-          autoCorrect={false}
-          clearButtonMode="while-editing"
-          style={styles.search}
+    <ScrollView
+      style={styles.root}
+      contentContainerStyle={{
+        paddingTop: insets.top + 12,
+        paddingBottom: insets.bottom + 100,
+      }}
+      keyboardShouldPersistTaps="handled"
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing || status.syncing}
+          onRefresh={() => void handleRefresh()}
+          tintColor={ACCENT}
+          colors={[ACCENT]}
         />
-
-        {status.lastError ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => void handleRefresh()}
-            style={styles.syncErrorRow}>
-            <Text style={styles.syncErrorText}>
-              Sync error: {status.lastError} · Tap to retry
-            </Text>
-          </Pressable>
-        ) : null}
+      }>
+      <View style={styles.headerPad}>
+        <ScreenHeader
+          title="Library"
+          searchOpen={searchOpen}
+          searchQuery={query}
+          searchPlaceholder="Search title, author, ISBN…"
+          onToggleSearch={toggleSearch}
+          onChangeQuery={setQuery}
+        />
       </View>
 
+      {status.lastError ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => void handleRefresh()}
+          style={[styles.syncErrorRow, styles.bannerPad]}>
+          <Text style={styles.syncErrorText}>
+            Sync error: {status.lastError} · Tap to retry
+          </Text>
+        </Pressable>
+      ) : null}
+
       {!ready || (status.syncing && allBooks.length === 0) ? (
-        <View style={styles.centered}>
+        <View style={styles.centeredInline}>
           <ActivityIndicator color={ACCENT} />
           <Text style={styles.muted}>Loading library…</Text>
         </View>
-      ) : visibleBooks.length === 0 ? (
-        <ScrollView
-          style={styles.emptyScroll}
-          contentContainerStyle={styles.emptyScrollContent}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing || status.syncing}
-              onRefresh={() => void handleRefresh()}
-              tintColor={ACCENT}
-              colors={[ACCENT]}
-            />
-          }>
-          <Text style={styles.empty}>{emptyMessage()}</Text>
-        </ScrollView>
-      ) : (
-        <FlatList
-          data={visibleBooks}
-          keyExtractor={(item) => item.ISBN ?? item.id ?? item.Title}
-          contentContainerStyle={styles.listContent}
-          keyboardShouldPersistTaps="handled"
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing || status.syncing}
-              onRefresh={() => void handleRefresh()}
-              tintColor={ACCENT}
-              colors={[ACCENT]}
-            />
-          }
-          renderItem={({ item }) => (
-            <Pressable
-              onPress={() => {
-                if (item.ISBN) router.push(`/books/${item.ISBN}`);
-              }}
-              style={styles.row}>
-              <View style={styles.rowText}>
-                <Text style={styles.rowTitle} numberOfLines={2}>
-                  {item.Title}
-                </Text>
-                <Text style={styles.rowAuthor} numberOfLines={1}>
-                  {item.Author || 'Unknown author'}
-                </Text>
-              </View>
-              <View style={styles.statusPill}>
-                <Text style={styles.statusText}>{item.Status}</Text>
-              </View>
-            </Pressable>
+      ) : showOverviewSearch ? (
+        <View style={styles.listPad}>
+          {overviewSearchResults.length === 0 ? (
+            <Text style={styles.empty}>No books match your search.</Text>
+          ) : (
+            overviewSearchResults.map((book) => (
+              <BookRow
+                key={book.ISBN ?? book.id ?? book.Title}
+                title={book.Title}
+                author={book.Author || 'Unknown author'}
+                coverUrl={book.coverUrl ?? book.Thumbnail}
+                subtitle={book.Status}
+                onPress={() => {
+                  if (book.ISBN) router.push(`/books/${book.ISBN}`);
+                }}
+              />
+            ))
           )}
-        />
+        </View>
+      ) : (
+        <>
+          <Section title="Status">
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.statusRow}>
+              <StatusShelfCard
+                label="Reading"
+                count={counts.reading}
+                covers={coverSources(readingBooks)}
+                onPress={() => router.push('/reading')}
+              />
+              <StatusShelfCard
+                label="Next"
+                count={counts.tbr}
+                covers={coverSources(tbrBooks)}
+                onPress={() => router.push('/tbr')}
+              />
+              <StatusShelfCard
+                label="Completed"
+                count={counts.done}
+                covers={coverSources(doneBooks)}
+                onPress={() => router.push('/done')}
+              />
+            </ScrollView>
+          </Section>
+
+          {readlists.length > 0 ? (
+            <Section title="Readlists">
+              <View style={styles.listPad}>
+                {readlists.map((group) => (
+                  <ReadlistRow
+                    key={group.name}
+                    name={group.name}
+                    count={group.books.length}
+                    covers={coverSources(group.books)}
+                    titles={group.books.slice(0, 3).map((b) => b.Title)}
+                    onPress={() => openGenreSearch(group.name)}
+                  />
+                ))}
+              </View>
+            </Section>
+          ) : null}
+
+          <Section title="Wishlist">
+            <View style={styles.listPad}>
+              {wishlist.length === 0 ? (
+                <Text style={styles.empty}>
+                  Nothing on your to-buy list yet.
+                </Text>
+              ) : (
+                wishlist.map((book) => (
+                  <BookRow
+                    key={book.ISBN ?? book.id ?? book.Title}
+                    title={book.Title}
+                    author={book.Author || 'Unknown author'}
+                    coverUrl={book.coverUrl ?? book.Thumbnail}
+                    onPress={() => {
+                      if (book.ISBN) router.push(`/books/${book.ISBN}`);
+                    }}
+                  />
+                ))
+              )}
+            </View>
+          </Section>
+        </>
       )}
-    </View>
+    </ScrollView>
+  );
+}
+
+function ShelfBookRow({ book }: { book: LocalBook }) {
+  const router = useRouter();
+  const statusColor =
+    STATUS_COLORS[book.Status as keyof typeof STATUS_COLORS] ?? null;
+
+  return (
+    <BookRow
+      title={book.Title}
+      author={book.Author || 'Unknown author'}
+      coverUrl={book.coverUrl ?? book.Thumbnail}
+      onPress={() => {
+        if (book.ISBN) router.push(`/books/${book.ISBN}`);
+      }}
+      trailing={
+        <View
+          style={[
+            styles.statusPill,
+            statusColor
+              ? { backgroundColor: statusColor.background, borderColor: 'transparent' }
+              : null,
+          ]}>
+          <Text
+            style={[
+              styles.statusText,
+              statusColor ? { color: statusColor.foreground } : null,
+            ]}>
+            {book.Status}
+          </Text>
+        </View>
+      }
+    />
   );
 }
 
@@ -237,10 +410,19 @@ const styles = StyleSheet.create({
   },
   header: {
     paddingHorizontal: 20,
-    paddingTop: 8,
     gap: 12,
   },
-  title: {
+  headerPad: {
+    paddingHorizontal: 20,
+  },
+  bannerPad: {
+    marginHorizontal: 20,
+    marginBottom: 12,
+  },
+  listPad: {
+    paddingHorizontal: 20,
+  },
+  shelfTitle: {
     fontSize: 28,
     fontWeight: '700',
     color: INK,
@@ -249,10 +431,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: MUTED,
     lineHeight: 22,
-  },
-  countInline: {
-    color: INK,
-    fontWeight: '600',
   },
   chipRow: {
     flexDirection: 'row',
@@ -294,41 +472,19 @@ const styles = StyleSheet.create({
     backgroundColor: CARD,
     borderWidth: 1,
     borderColor: BORDER,
-    borderRadius: 10,
+    borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 16,
     color: INK,
   },
+  statusRow: {
+    paddingHorizontal: 20,
+    paddingBottom: 4,
+  },
   listContent: {
     paddingHorizontal: 20,
     paddingTop: 8,
-    gap: 10,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: CARD,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 14,
-    marginBottom: 10,
-  },
-  rowText: {
-    flex: 1,
-    minWidth: 0,
-  },
-  rowTitle: {
-    fontSize: 17,
-    fontWeight: '600',
-    color: INK,
-    marginBottom: 2,
-  },
-  rowAuthor: {
-    fontSize: 14,
-    color: MUTED,
   },
   statusPill: {
     paddingHorizontal: 10,
@@ -350,6 +506,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 32,
     gap: 12,
   },
+  centeredInline: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 48,
+    gap: 12,
+  },
   emptyScroll: {
     flex: 1,
   },
@@ -365,10 +527,9 @@ const styles = StyleSheet.create({
     color: MUTED,
   },
   empty: {
-    fontSize: 16,
+    fontSize: 15,
     color: MUTED,
-    textAlign: 'center',
-    lineHeight: 24,
+    lineHeight: 22,
   },
   syncErrorRow: {
     backgroundColor: '#FDF5F5',
