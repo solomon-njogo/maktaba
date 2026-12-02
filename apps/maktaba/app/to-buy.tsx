@@ -1,11 +1,6 @@
-import LibraryScreen from '@/screens/library';
+import { Redirect } from 'expo-router';
 
-export default function ToBuyRoute() {
-  return (
-    <LibraryScreen
-      title="To-Buy"
-      description="Titles planned for purchase."
-      filters={{ status: 'To-Buy' }}
-    />
-  );
+/** Legacy path; Wishlist is the canonical route. */
+export default function ToBuyRedirect() {
+  return <Redirect href="/wishlist" />;
 }

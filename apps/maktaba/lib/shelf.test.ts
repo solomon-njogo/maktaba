@@ -180,7 +180,14 @@ describe("path screens", () => {
   })
 
   it("opens Library from the old shelf paths and shows the phone bar", () => {
-    for (const path of ["/tbr", "/reading", "/done", "/to-buy", "/borrowed"]) {
+    for (const path of [
+      "/tbr",
+      "/reading",
+      "/done",
+      "/wishlist",
+      "/to-buy",
+      "/borrowed",
+    ]) {
       assert.equal(screenForPath(path), "library")
       assert.equal(showsPhoneBar(path), true)
     }
@@ -206,13 +213,19 @@ describe("path screens", () => {
     assert.equal(libraryShelfForPath("/library"), "/library")
     assert.equal(libraryShelfForPath("/tbr"), "/tbr")
     assert.equal(libraryShelfForPath("/reading"), "/reading")
+    assert.equal(libraryShelfForPath("/wishlist"), "/wishlist")
+    assert.equal(libraryShelfForPath("/to-buy"), "/wishlist")
     assert.deepEqual(
       libraryShelves.map((item) => item.href),
-      ["/library", "/reading", "/tbr", "/done", "/to-buy", "/borrowed"]
+      ["/library", "/reading", "/tbr", "/done", "/wishlist", "/borrowed"]
     )
     assert.deepEqual(
       countDestinations.map((item) => item.href),
-      ["/library", "/borrowed", "/tbr", "/to-buy"]
+      ["/library", "/borrowed", "/tbr", "/wishlist"]
+    )
+    assert.equal(
+      libraryShelves.find((item) => item.href === "/wishlist")?.label,
+      "Wishlist"
     )
   })
 

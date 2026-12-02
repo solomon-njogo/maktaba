@@ -12,7 +12,7 @@ export const libraryShelves = [
   { href: "/reading", label: "Reading" },
   { href: "/tbr", label: "TBR" },
   { href: "/done", label: "Done" },
-  { href: "/to-buy", label: "To-Buy" },
+  { href: "/wishlist", label: "Wishlist" },
   { href: "/borrowed", label: "Borrowed" },
 ] as const
 
@@ -23,7 +23,7 @@ export const countDestinations = [
   { key: "shelf", label: "Shelf", href: "/library" },
   { key: "borrowed", label: "Borrowed", href: "/borrowed" },
   { key: "tbr", label: "TBR", href: "/tbr" },
-  { key: "toBuy", label: "To-Buy", href: "/to-buy" },
+  { key: "toBuy", label: "Wishlist", href: "/wishlist" },
 ] as const
 
 export type Screen =
@@ -41,6 +41,7 @@ const LIBRARY_PATHS = new Set([
   "/tbr",
   "/reading",
   "/done",
+  "/wishlist",
   "/to-buy",
   "/borrowed",
 ])
@@ -68,6 +69,7 @@ export function screenForPath(pathname: string): Screen {
 
 export function libraryShelfForPath(pathname: string): LibraryShelfHref {
   const path = normalizePath(pathname)
+  if (path === "/to-buy") return "/wishlist"
   if (LIBRARY_PATHS.has(path) && path !== "/library") {
     return path as LibraryShelfHref
   }
@@ -108,7 +110,7 @@ export const libraryViews = [
   { key: "tbr", label: "TBR", href: "/tbr" },
   { key: "reading", label: "Reading", href: "/reading" },
   { key: "done", label: "Done", href: "/done" },
-  { key: "toBuy", label: "To-Buy", href: "/to-buy" },
+  { key: "toBuy", label: "Wishlist", href: "/wishlist" },
   { key: "borrowed", label: "Borrowed", href: "/borrowed" },
 ] as const
 

@@ -10,7 +10,7 @@ export const STATUS_META: Record<
   BookStatus,
   { label: string; description: string }
 > = {
-  "To-Buy": { label: "To-Buy", description: "Plan to acquire" },
+  "To-Buy": { label: "Wishlist", description: "Plan to acquire" },
   TBR: { label: "TBR", description: "On the shelf, next up" },
   Reading: { label: "Reading", description: "Currently reading" },
   Done: { label: "Done", description: "Finished" },

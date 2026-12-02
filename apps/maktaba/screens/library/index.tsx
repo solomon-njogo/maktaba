@@ -115,7 +115,7 @@ export default function LibraryScreen({
       return 'No finished books yet.';
     }
     if (filters?.status === 'To-Buy') {
-      return 'No titles on your to-buy list.';
+      return 'No titles on your wishlist.';
     }
     return 'Your library is empty. Tap + to add a book.';
   }
@@ -346,7 +346,7 @@ export default function LibraryScreen({
             <View style={styles.listPad}>
               {wishlist.length === 0 ? (
                 <Text style={styles.empty}>
-                  Nothing on your to-buy list yet.
+                  Nothing on your wishlist yet.
                 </Text>
               ) : (
                 wishlist.map((book) => (

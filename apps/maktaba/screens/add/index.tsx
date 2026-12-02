@@ -547,8 +547,8 @@ export default function AddScreen() {
         {mode === 'search' ? (
           <>
             <Text style={styles.lead}>
-              Search by title, author, or topic across global catalogs to decide
-              what to add to To-Buy.
+              Search by ISBN, title, author, or topic across global catalogs to
+              decide what to add to Wishlist.
             </Text>
 
             <View style={styles.searchRow}>
@@ -556,7 +556,7 @@ export default function AddScreen() {
                 value={searchQuery}
                 onChangeText={setSearchQuery}
                 onSubmitEditing={() => void handleSearch()}
-                placeholder="e.g. Dune, Frank Herbert…"
+                placeholder="e.g. Dune, Frank Herbert, or ISBN…"
                 placeholderTextColor={MUTED}
                 returnKeyType="search"
                 style={[styles.input, styles.searchInput]}
@@ -795,7 +795,7 @@ export default function AddScreen() {
                             <View style={styles.inLibBadge}>
                               <Text style={styles.inLibBadgeText}>
                                 {existing.Status === 'To-Buy'
-                                  ? 'In To-Buy'
+                                  ? 'In Wishlist'
                                   : 'On Shelf'}
                               </Text>
                             </View>
@@ -889,7 +889,7 @@ export default function AddScreen() {
             {matchingToBuy ? (
               <View style={styles.noticeBanner}>
                 <Text style={styles.noticeText}>
-                  Matches “{matchingToBuy.Title}” in To-Buy (ISBN{' '}
+                  Matches “{matchingToBuy.Title}” in Wishlist (ISBN{' '}
                   {matchingToBuy.ISBN}). Override its ISBN and move it to your
                   shelf?
                 </Text>
@@ -898,7 +898,7 @@ export default function AddScreen() {
                   disabled={saving}
                   style={[styles.button, styles.buttonPrimary]}>
                   <Text style={styles.buttonPrimaryText}>
-                    Update To-Buy ISBN & Move to Shelf
+                    Update Wishlist ISBN & Move to Shelf
                   </Text>
                 </Pressable>
               </View>

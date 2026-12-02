@@ -12,7 +12,7 @@ export const libraryShelves = [
   { href: "/reading", label: "Reading" },
   { href: "/tbr", label: "TBR" },
   { href: "/done", label: "Done" },
-  { href: "/to-buy", label: "To-Buy" },
+  { href: "/to-buy", label: "Wishlist" },
   { href: "/borrowed", label: "Borrowed" },
 ] as const
 
@@ -23,7 +23,7 @@ export const countDestinations = [
   { key: "shelf", label: "Shelf", href: "/library" },
   { key: "borrowed", label: "Borrowed", href: "/borrowed" },
   { key: "tbr", label: "TBR", href: "/tbr" },
-  { key: "toBuy", label: "To-Buy", href: "/to-buy" },
+  { key: "toBuy", label: "Wishlist", href: "/to-buy" },
 ] as const
 
 export type Screen =
@@ -106,7 +106,7 @@ export const libraryViews = [
   { key: "tbr", label: "TBR", href: "/tbr" },
   { key: "reading", label: "Reading", href: "/reading" },
   { key: "done", label: "Done", href: "/done" },
-  { key: "toBuy", label: "To-Buy", href: "/to-buy" },
+  { key: "toBuy", label: "Wishlist", href: "/to-buy" },
   { key: "borrowed", label: "Borrowed", href: "/borrowed" },
 ] as const
 
