@@ -8,7 +8,8 @@ import type {
   GoogleBooksVolumeInfo,
   OpenLibraryResponse,
 } from "@/types/books"
-import { cleanIsbnString } from "@/lib/isbn"
+import { mapRawGenresToCurated } from "@/lib/genres"
+import { cleanIsbnString, isCompleteIsbn } from "@/lib/isbn"
 
 import {
   __resetAirtableForTests,
@@ -30,6 +31,7 @@ const BORROWED_BY_FIELDS = ["Borrowed By", "BorrowedBy"] as const
 const BORROWED_ON_FIELDS = ["BorrowedOn", "Borrowed On"] as const
 const BORROWED_UNTIL_FIELDS = ["BorrowedUntil", "Borrowed Until"] as const
 const DELETED_AT_FIELDS = ["DeletedAt", "Deleted At"] as const
+const DESCRIPTION_FIELDS = ["Description", "Synopsis"] as const
 
 const ALIAS_GROUPS = [
   DATE_ADDED_FIELDS,
@@ -39,6 +41,7 @@ const ALIAS_GROUPS = [
   BORROWED_ON_FIELDS,
   BORROWED_UNTIL_FIELDS,
   DELETED_AT_FIELDS,
+  DESCRIPTION_FIELDS,
 ] as const
 
 const FIELD_TO_GROUP = new Map<string, readonly [string, string]>()
@@ -323,6 +326,7 @@ function formatRecord(
       firstDateField(record, DATE_ADDED_FIELDS) ??
       asOptionalString(record._rawJson?.createdTime)?.slice(0, 10),
     Genre: asOptionalString(record.get("Genre")),
+    Description: firstNamedField(record, DESCRIPTION_FIELDS),
     Thumbnail: thumbnail,
     coverUrl: thumbnail,
     inLibrary,
@@ -513,7 +517,9 @@ export async function fetchBookFromGoogleBooks(
       ISBN: cleanIsbn,
       Status: "TBR",
       Borrowed: "No",
-      Genre: info.categories?.[0],
+      Genre:
+        mapRawGenresToCurated(info.categories ?? []) ?? info.categories?.[0],
+      Description: info.description?.trim() || undefined,
       Thumbnail: thumbnail,
       coverUrl: thumbnail,
       inLibrary: false,
@@ -628,6 +634,23 @@ function applyCreateExtras(
     const trimmedGenre = extras.Genre.trim()
     if (trimmedGenre) fields.Genre = trimmedGenre
   }
+  setAliasedIfFilled(
+    fields,
+    DESCRIPTION_FIELDS,
+    extras.Description,
+    "Description"
+  )
+  if (extras.Thumbnail !== undefined) {
+    if (typeof extras.Thumbnail !== "string") {
+      throw new HttpError(400, "Thumbnail must be a string.")
+    }
+    const trimmedThumb = extras.Thumbnail.trim()
+    if (/^https?:\/\//i.test(trimmedThumb)) {
+      fields.Thumbnail = [
+        { url: toHttpsUrl(trimmedThumb) },
+      ] as unknown as FieldSet["Thumbnail"]
+    }
+  }
   if (extras.Status !== undefined) {
     if (!VALID_STATUSES.includes(extras.Status)) {
       throw new HttpError(400, "Invalid status.")
@@ -678,6 +701,9 @@ function fieldsFromPreview(
   }
 
   if (preview.Genre?.trim()) fields.Genre = preview.Genre.trim()
+  if (preview.Description?.trim()) {
+    setAliased(fields, DESCRIPTION_FIELDS, preview.Description.trim())
+  }
   if (preview.coverUrl) {
     fields.Thumbnail = [
       { url: preview.coverUrl },
@@ -888,6 +914,28 @@ export async function updateBook(
     fields.Author = patch.Author.trim()
   }
 
+  let nextIsbn: string | undefined
+  if (patch.ISBN !== undefined) {
+    if (typeof patch.ISBN !== "string") {
+      throw new HttpError(400, "ISBN must be a string.")
+    }
+    const cleaned = cleanIsbnString(patch.ISBN)
+    if (!cleaned || !isCompleteIsbn(cleaned)) {
+      throw new HttpError(400, "A valid ISBN-10 or ISBN-13 is required.")
+    }
+    if (cleaned !== cleanIsbn) {
+      const existingConflict = await findActiveRecordByIsbn(cleaned)
+      if (existingConflict && existingConflict.id !== recordId?.trim()) {
+        throw new HttpError(
+          409,
+          `Book with ISBN ${cleaned} is already in the library.`
+        )
+      }
+      fields.ISBN = cleaned
+      nextIsbn = cleaned
+    }
+  }
+
   if (patch.Genre !== undefined) {
     if (patch.Genre === null) {
       fields.Genre = null
@@ -895,6 +943,28 @@ export async function updateBook(
       fields.Genre = patch.Genre.trim() || null
     } else {
       throw new HttpError(400, "Genre must be a string.")
+    }
+  }
+
+  if (patch.Description !== undefined) {
+    if (patch.Description === null) {
+      setAliased(fields, DESCRIPTION_FIELDS, null)
+    } else if (typeof patch.Description === "string") {
+      setAliased(fields, DESCRIPTION_FIELDS, patch.Description.trim() || null)
+    } else {
+      throw new HttpError(400, "Description must be a string.")
+    }
+  }
+
+  if (patch.Thumbnail !== undefined) {
+    if (typeof patch.Thumbnail !== "string") {
+      throw new HttpError(400, "Thumbnail must be a string.")
+    }
+    const trimmedThumb = patch.Thumbnail.trim()
+    if (/^https?:\/\//i.test(trimmedThumb)) {
+      fields.Thumbnail = [
+        { url: toHttpsUrl(trimmedThumb) },
+      ] as unknown as FieldSet["Thumbnail"]
     }
   }
 
@@ -952,6 +1022,9 @@ export async function updateBook(
     throw new HttpError(404, `Book with ISBN ${cleanIsbn} is not in the library.`)
   }
   const book = formatRecord(updated, true)
+  if (nextIsbn && nextIsbn !== cleanIsbn) {
+    forgetBook(cleanIsbn)
+  }
   rememberBook(book)
   return book
 }

@@ -205,7 +205,14 @@ function hasUpdatableFields(payload?: BookCreatePayload): boolean {
   )
 }
 
-async function recordIdFor(isbn: string): Promise<string | undefined> {
+async function recordIdFor(
+  isbn: string,
+  overrideIsbn?: string
+): Promise<string | undefined> {
+  if (overrideIsbn) {
+    const moved = await getBookByIsbn(overrideIsbn)
+    if (moved?.id) return moved.id
+  }
   const local = await getBookByIsbn(isbn)
   return local?.id
 }
@@ -297,7 +304,10 @@ async function applyOutboxOp(op: OutboxOp): Promise<DrainOutcome> {
 
 async function sendOutboxOp(op: OutboxOp): Promise<DrainOutcome> {
   try {
-    const recordId = op.type === "create" ? undefined : await recordIdFor(op.isbn)
+    const recordId =
+      op.type === "create"
+        ? undefined
+        : await recordIdFor(op.isbn, op.payload?.ISBN)
     if (op.type === "create") {
       const created = await addBook(op.isbn, op.payload)
       const outcome = await commitSyncedBookOp(op.id, op.isbn, created)
