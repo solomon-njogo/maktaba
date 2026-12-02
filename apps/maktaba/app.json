@@ -11,6 +11,7 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "com.solomonnjogo.maktaba",
       "adaptiveIcon": {
         "backgroundColor": "#E7E2DA",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -44,7 +45,7 @@
       ]
     ],
     "experiments": {
-      "typedRoutes": true
+      "typedRoutes": false
     }
   }
 }

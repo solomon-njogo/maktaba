@@ -20,7 +20,7 @@ Epic: https://github.com/solomon-njogo/maktaba/issues/26
 
 - [x] Expo Router shell with mirrored routes (`apps/maktaba`)
 - [x] Shared domain extract (`lib` / `types` / `server`)
-- [ ] Day-one DOM shell for all screens — **skipped for core paths**; native screens shipped instead for Home/Add/Library/Detail. Pending/design-system still placeholders.
+- [x] Day-one DOM shell — **superseded**: core + pending + design-system screens shipped native (issue #31 closed)
 
 ## Screens
 
@@ -35,8 +35,8 @@ Epic: https://github.com/solomon-njogo/maktaba/issues/26
 | To-Buy | `/to-buy` | nativize-now | done |
 | Borrowed | `/borrowed` | nativize-now | done |
 | Book detail | `/books/[isbn]` | nativize-now | done |
-| Pending queue | `/pending` | nativize-later | pending |
-| Design system | `/design-system` | nativize-later | pending |
+| Pending queue | `/pending` | nativize-later | done |
+| Design system | `/design-system` | nativize-later | done |
 
 ## Cutover
 

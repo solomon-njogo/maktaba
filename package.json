@@ -4,7 +4,6 @@
   "private": true,
   "description": "Personal library tracker",
   "workspaces": [
-    "src",
     "apps/maktaba"
   ],
   "scripts": {
@@ -16,7 +15,8 @@
     "expo": "npm run start --workspace=@maktaba/app",
     "expo:android": "npm run android --workspace=@maktaba/app",
     "expo:ios": "npm run ios --workspace=@maktaba/app",
-    "expo:web": "npm run web --workspace=@maktaba/app"
+    "expo:web": "npm run web --workspace=@maktaba/app",
+    "expo:run:android": "npm run run:android --workspace=@maktaba/app"
   },
   "repository": {
     "type": "git",

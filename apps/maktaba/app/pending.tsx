@@ -1,10 +1,5 @@
-import PlaceholderScreen from '@/screens/PlaceholderScreen';
+import PendingScreen from '@/screens/pending';
 
-export default function PendingScreen() {
-  return (
-    <PlaceholderScreen
-      title="Pending changes"
-      description="Offline edits waiting to sync when you are back online."
-    />
-  );
+export default function PendingRoute() {
+  return <PendingScreen />;
 }

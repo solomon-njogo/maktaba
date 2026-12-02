@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -12,8 +13,10 @@ import {
   filterBooks,
   listLocalBooks,
 } from "@/lib/offline/books-repository";
+import { getLastSyncedAt, getOutbox } from "@/lib/offline/db";
 import { subscribeLibrary } from "@/lib/offline/events";
-import type { LocalBook } from "@/lib/offline/types";
+import { buildSyncSnapshot } from "@/lib/offline/sync";
+import type { LocalBook, OutboxOp, SyncStatus } from "@/lib/offline/types";
 
 export type LibraryFilters = {
   status?: string;
@@ -22,14 +25,24 @@ export type LibraryFilters = {
 
 type LibraryContextValue = {
   books: LocalBook[];
+  outbox: OutboxOp[];
   ready: boolean;
+  status: SyncStatus;
   refresh: () => Promise<void>;
   bookByIsbn: (isbn: string) => LocalBook | undefined;
 };
 
+const idleStatus: SyncStatus = {
+  online: true,
+  syncing: false,
+  pendingCount: 0,
+};
+
 const LibraryContext = createContext<LibraryContextValue>({
   books: [],
+  outbox: [],
   ready: false,
+  status: idleStatus,
   refresh: async () => {},
   bookByIsbn: () => undefined,
 });
@@ -43,6 +56,7 @@ export function useLibrary(filters?: LibraryFilters) {
   return {
     books,
     ready: context.ready,
+    status: context.status,
     refresh: context.refresh,
   };
 }
@@ -58,18 +72,49 @@ export function useBook(isbn: string | undefined) {
   };
 }
 
+export function usePendingQueue() {
+  const context = useContext(LibraryContext);
+  return {
+    ops: context.outbox,
+    ready: context.ready,
+    status: context.status,
+    refresh: context.refresh,
+    bookFor: (isbn: string) =>
+      context.books.find((book) => book.ISBN === isbn),
+  };
+}
+
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const [books, setBooks] = useState<LocalBook[]>([]);
+  const [outbox, setOutbox] = useState<OutboxOp[]>([]);
   const [ready, setReady] = useState(false);
+  const [status, setStatus] = useState<SyncStatus>(idleStatus);
+  const refreshSeqRef = useRef(0);
 
   const refresh = useCallback(async () => {
+    const seq = ++refreshSeqRef.current;
     try {
-      const next = await listLocalBooks();
-      setBooks(next);
+      const [nextBooks, ops, lastSyncedAt] = await Promise.all([
+        listLocalBooks(),
+        getOutbox(),
+        getLastSyncedAt(),
+      ]);
+      if (seq !== refreshSeqRef.current) return;
+      setBooks(nextBooks);
+      setOutbox(ops);
+      setStatus(buildSyncSnapshot(ops, lastSyncedAt));
     } catch {
+      if (seq !== refreshSeqRef.current) return;
       setBooks([]);
+      setOutbox([]);
+      setStatus((current) => ({
+        ...current,
+        online: true,
+      }));
     } finally {
-      setReady(true);
+      if (seq === refreshSeqRef.current) {
+        setReady(true);
+      }
     }
   }, []);
 
@@ -88,8 +133,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ books, ready, refresh, bookByIsbn }),
-    [books, ready, refresh, bookByIsbn]
+    () => ({ books, outbox, ready, status, refresh, bookByIsbn }),
+    [books, outbox, ready, status, refresh, bookByIsbn]
   );
 
   return (

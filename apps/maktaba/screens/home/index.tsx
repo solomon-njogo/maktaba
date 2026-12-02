@@ -1,8 +1,8 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useRouter } from "expo-router";
+import { Link, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useLibrary } from "@/components/library-provider";
+import { useLibrary, usePendingQueue } from "@/components/library-provider";
 import {
   BORDER,
   CARD,
@@ -16,6 +16,8 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { books, ready } = useLibrary();
+  const { status } = usePendingQueue();
+  const pendingCount = status.pendingCount;
   const counts = shelfCounts(books);
   const reading = pickReadingCard(books);
 
@@ -29,6 +31,21 @@ export default function HomeScreen() {
   return (
     <View style={[styles.root, { paddingTop: insets.top + 16 }]}>
       <Text style={styles.brand}>Maktaba</Text>
+
+      {pendingCount > 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push("/pending")}
+          style={({ pressed }) => [
+            styles.pendingBanner,
+            pressed && styles.cardPressed,
+          ]}>
+          <Text style={styles.pendingBannerTitle}>
+            {pendingCount} change{pendingCount === 1 ? "" : "s"} waiting to sync
+          </Text>
+          <Text style={styles.pendingBannerHint}>Tap to review the queue</Text>
+        </Pressable>
+      ) : null}
 
       <Pressable
         accessibilityRole="button"
@@ -70,6 +87,14 @@ export default function HomeScreen() {
           </Pressable>
         ))}
       </View>
+
+      <View style={styles.footer}>
+        <Link href="/design-system" asChild>
+          <Pressable accessibilityRole="link" hitSlop={8}>
+            <Text style={styles.footerLink}>Design system</Text>
+          </Pressable>
+        </Link>
+      </View>
     </View>
   );
 }
@@ -87,6 +112,26 @@ const styles = StyleSheet.create({
     color: INK,
     letterSpacing: -0.5,
     marginBottom: 24,
+  },
+  pendingBanner: {
+    backgroundColor: CARD,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: BORDER,
+    padding: 14,
+    marginBottom: 16,
+    borderLeftWidth: 4,
+    borderLeftColor: MUTED,
+  },
+  pendingBannerTitle: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: INK,
+    marginBottom: 4,
+  },
+  pendingBannerHint: {
+    fontSize: 14,
+    color: MUTED,
   },
   sectionLabel: {
     fontSize: 13,
@@ -150,5 +195,16 @@ const styles = StyleSheet.create({
   },
   cardPressed: {
     opacity: 0.92,
+  },
+  footer: {
+    flex: 1,
+    justifyContent: "flex-end",
+    alignItems: "center",
+    paddingTop: 24,
+  },
+  footerLink: {
+    fontSize: 13,
+    color: MUTED,
+    textDecorationLine: "underline",
   },
 });

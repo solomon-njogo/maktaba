@@ -1,10 +1,3 @@
-import PlaceholderScreen from '@/screens/PlaceholderScreen';
+import DesignSystemScreen from '@/screens/design-system';
 
-export default function DesignSystemScreen() {
-  return (
-    <PlaceholderScreen
-      title="Design system"
-      description="Colors, type, and components for Maktaba on native."
-    />
-  );
-}
+export default DesignSystemScreen;
