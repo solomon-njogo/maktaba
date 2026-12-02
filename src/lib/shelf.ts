@@ -6,6 +6,26 @@ export const destinations = [
   { href: "/library", label: "Library" },
 ] as const
 
+/** Shelf segments under Library. Paths are already routed and precached. */
+export const libraryShelves = [
+  { href: "/library", label: "All" },
+  { href: "/reading", label: "Reading" },
+  { href: "/tbr", label: "TBR" },
+  { href: "/done", label: "Done" },
+  { href: "/to-buy", label: "To-Buy" },
+  { href: "/borrowed", label: "Borrowed" },
+] as const
+
+export type LibraryShelfHref = (typeof libraryShelves)[number]["href"]
+
+/** Home summary tiles → shelf routes. */
+export const countDestinations = [
+  { key: "shelf", label: "Shelf", href: "/library" },
+  { key: "borrowed", label: "Borrowed", href: "/borrowed" },
+  { key: "tbr", label: "TBR", href: "/tbr" },
+  { key: "toBuy", label: "To-Buy", href: "/to-buy" },
+] as const
+
 export type Screen =
   | "home"
   | "add"
@@ -44,6 +64,14 @@ export function screenForPath(pathname: string): Screen {
   return "not-found"
 }
 
+export function libraryShelfForPath(pathname: string): LibraryShelfHref {
+  const path = normalizePath(pathname)
+  if (LIBRARY_PATHS.has(path) && path !== "/library") {
+    return path as LibraryShelfHref
+  }
+  return "/library"
+}
+
 export function showsPhoneBar(pathname: string) {
   if (!normalizePath(pathname)) return false
   return screenForPath(pathname) !== "book"
@@ -71,6 +99,53 @@ export function shelfCounts(books: LocalBook[]): ShelfCounts {
   }
 
   return counts
+}
+
+export const libraryViews = [
+  { key: "all", label: "All", href: "/library" },
+  { key: "tbr", label: "TBR", href: "/tbr" },
+  { key: "reading", label: "Reading", href: "/reading" },
+  { key: "done", label: "Done", href: "/done" },
+  { key: "toBuy", label: "To-Buy", href: "/to-buy" },
+  { key: "borrowed", label: "Borrowed", href: "/borrowed" },
+] as const
+
+export type LibraryViewKey = (typeof libraryViews)[number]["key"]
+export type LibraryViewCounts = Record<LibraryViewKey, number>
+
+export function libraryViewCounts(books: LocalBook[]): LibraryViewCounts {
+  const counts: LibraryViewCounts = {
+    all: 0,
+    tbr: 0,
+    reading: 0,
+    done: 0,
+    toBuy: 0,
+    borrowed: 0,
+  }
+
+  for (const book of books) {
+    if (book.deleted) continue
+    counts.all += 1
+    if (book.Status === "TBR") counts.tbr += 1
+    else if (book.Status === "Reading") counts.reading += 1
+    else if (book.Status === "Done") counts.done += 1
+    else if (book.Status === "To-Buy") counts.toBuy += 1
+    if (book.Borrowed === "Yes") counts.borrowed += 1
+  }
+
+  return counts
+}
+
+export function libraryViewForFilters(filters?: {
+  status?: string
+  borrowed?: string
+}): LibraryViewKey {
+  if (filters?.borrowed === "Yes") return "borrowed"
+  if (filters?.status === "TBR") return "tbr"
+  if (filters?.status === "Reading") return "reading"
+  if (filters?.status === "Done") return "done"
+  if (filters?.status === "To-Buy") return "toBuy"
+  return "all"
 }
 
 function calendarDay(value?: string) {

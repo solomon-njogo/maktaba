@@ -5,7 +5,12 @@ import type { LocalBook } from "@/lib/offline/types"
 
 import {
   booksWaitingToStart,
+  countDestinations,
   destinations,
+  libraryShelfForPath,
+  libraryShelves,
+  libraryViewCounts,
+  libraryViewForFilters,
   pickReadingCard,
   screenForPath,
   shelfCounts,
@@ -192,6 +197,20 @@ describe("path screens", () => {
     )
   })
 
+  it("maps library paths to shelf filters and home count links", () => {
+    assert.equal(libraryShelfForPath("/library"), "/library")
+    assert.equal(libraryShelfForPath("/tbr"), "/tbr")
+    assert.equal(libraryShelfForPath("/reading"), "/reading")
+    assert.deepEqual(
+      libraryShelves.map((item) => item.href),
+      ["/library", "/reading", "/tbr", "/done", "/to-buy", "/borrowed"]
+    )
+    assert.deepEqual(
+      countDestinations.map((item) => item.href),
+      ["/library", "/borrowed", "/tbr", "/to-buy"]
+    )
+  })
+
   it("opens the queue from /pending and shows the phone bar", () => {
     assert.equal(screenForPath("/pending"), "pending")
     assert.equal(showsPhoneBar("/pending"), true)
@@ -224,5 +243,41 @@ describe("start-reading list", () => {
     ])
 
     assert.deepEqual(waiting, [])
+  })
+})
+
+describe("library views", () => {
+  it("counts active books across views and ignores deleted entries", () => {
+    const counts = libraryViewCounts([
+      book({ Title: "A", Status: "TBR" }),
+      book({ Title: "B", Status: "TBR", Borrowed: "Yes" }),
+      book({ Title: "C", Status: "Reading" }),
+      book({ Title: "D", Status: "Done", Borrowed: "Yes" }),
+      book({ Title: "E", Status: "To-Buy" }),
+      book({ Title: "F", Status: "TBR", Borrowed: "Yes", deleted: true }),
+    ])
+
+    assert.deepEqual(counts, {
+      all: 5,
+      tbr: 2,
+      reading: 1,
+      done: 1,
+      toBuy: 1,
+      borrowed: 2,
+    })
+  })
+
+  it("maps active filters to library view keys", () => {
+    assert.equal(libraryViewForFilters(undefined), "all")
+    assert.equal(libraryViewForFilters({}), "all")
+    assert.equal(libraryViewForFilters({ status: "TBR" }), "tbr")
+    assert.equal(libraryViewForFilters({ status: "Reading" }), "reading")
+    assert.equal(libraryViewForFilters({ status: "Done" }), "done")
+    assert.equal(libraryViewForFilters({ status: "To-Buy" }), "toBuy")
+    assert.equal(libraryViewForFilters({ borrowed: "Yes" }), "borrowed")
+    assert.equal(
+      libraryViewForFilters({ status: "TBR", borrowed: "Yes" }),
+      "borrowed"
+    )
   })
 })

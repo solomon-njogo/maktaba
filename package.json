@@ -3,12 +3,20 @@
   "version": "1.0.0",
   "private": true,
   "description": "Personal library tracker",
+  "workspaces": [
+    "apps/maktaba"
+  ],
   "scripts": {
     "dev": "npm run dev --prefix src",
     "build": "npm run build --prefix src",
     "start": "npm run start --prefix src",
     "lint": "npm run lint --prefix src",
-    "test": "npm test --prefix src"
+    "test": "npm test --prefix src",
+    "expo": "npm run start --workspace=@maktaba/app",
+    "expo:android": "npm run android --workspace=@maktaba/app",
+    "expo:ios": "npm run ios --workspace=@maktaba/app",
+    "expo:web": "npm run web --workspace=@maktaba/app",
+    "expo:run:android": "npm run run:android --workspace=@maktaba/app"
   },
   "repository": {
     "type": "git",

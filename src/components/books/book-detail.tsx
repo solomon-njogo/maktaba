@@ -11,10 +11,12 @@ import type {
   BorrowedFlag,
   FormattedBookResponse,
 } from "@/types/books"
-import { StatusBadge } from "@/components/books/status-badge"
+import { BorrowedBadge, StatusBadge } from "@/components/books/status-badge"
+import { StatusPipelineBar } from "@/components/books/status-picker"
 import { AppLink } from "@/components/offline/app-link"
 import { PageShell } from "@/components/layout/page-shell"
 import { navigateApp } from "@/lib/offline/navigation"
+import { formatCalendarDate } from "@/lib/status"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -77,24 +79,13 @@ function formFromBook(book: FormattedBookResponse): BookFormState {
 }
 
 function displayDate(value?: string) {
-  const iso = asDateInput(value)
-  if (!iso) return "—"
-  const [year, month, day] = iso.split("-").map(Number)
-  if (!year || !month || !day) return iso
-  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  })
+  return formatCalendarDate(value) || "—"
 }
 
 function DetailRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="grid grid-cols-1 gap-1 border-b border-border/70 py-3 last:border-b-0 sm:grid-cols-[8.5rem_1fr] sm:gap-4">
-      <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-        {label}
-      </dt>
+      <dt className="text-sm text-muted-foreground">{label}</dt>
       <dd className="min-w-0 text-sm wrap-break-word">{value}</dd>
     </div>
   )
@@ -117,8 +108,15 @@ export function BookDetail({
   const [deleteOpen, setDeleteOpen] = useState(false)
 
   if (book !== formBook) {
+    const sameBook = book.ISBN === formBook.ISBN
     setFormBook(book)
-    setForm(formFromBook(book))
+    if (!sameBook) {
+      setEditing(false)
+      setDeleteOpen(false)
+      setForm(formFromBook(book))
+    } else if (!editing) {
+      setForm(formFromBook(book))
+    }
   }
 
   function updateField<K extends keyof BookFormState>(
@@ -148,13 +146,17 @@ export function BookDetail({
       Borrowed: form.Borrowed,
     }
 
-    if (form.StartDate) payload.StartDate = form.StartDate
-    if (form.EndDate) payload.EndDate = form.EndDate
+    if (form.StartDate || book.StartDate) payload.StartDate = form.StartDate
+    if (form.EndDate || book.EndDate) payload.EndDate = form.EndDate
 
     if (form.Borrowed === "Yes") {
       payload.BorrowedBy = form.BorrowedBy.trim()
-      if (form.BorrowedOn) payload.BorrowedOn = form.BorrowedOn
-      if (form.BorrowedUntil) payload.BorrowedUntil = form.BorrowedUntil
+      if (form.BorrowedOn || book.BorrowedOn) {
+        payload.BorrowedOn = form.BorrowedOn
+      }
+      if (form.BorrowedUntil || book.BorrowedUntil) {
+        payload.BorrowedUntil = form.BorrowedUntil
+      }
     }
 
     setPending(true)
@@ -184,19 +186,19 @@ export function BookDetail({
   }
 
   return (
-    <PageShell>
+    <PageShell className="pb-[calc(var(--spacing-safe-bottom)+6.5rem)] md:pb-24">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <AppLink
           href="/library"
           className={cn(
             buttonVariants({ variant: "ghost", size: "sm" }),
-            "-ml-2"
+            "-ml-2 min-h-touch md:min-h-7"
           )}
         >
           <ArrowLeftIcon />
           Library
         </AppLink>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="hidden flex-wrap items-center gap-2 md:flex">
           {editing ? (
             <>
               <Button
@@ -411,7 +413,16 @@ export function BookDetail({
               <header className="flex flex-col gap-3">
                 <h1 className="text-2xl wrap-break-word sm:text-3xl">{book.Title}</h1>
                 <p className="text-muted-foreground">{book.Author || "Unknown author"}</p>
-                <StatusBadge status={book.Status} borrowed={book.Borrowed} />
+                {isbn ? (
+                  <div className="flex flex-col gap-2 pt-1">
+                    <StatusPipelineBar book={book} disabled={pending} />
+                    {book.Borrowed === "Yes" ? (
+                      <BorrowedBadge className="w-fit" />
+                    ) : null}
+                  </div>
+                ) : (
+                  <StatusBadge status={book.Status} borrowed={book.Borrowed} />
+                )}
                 {book.pending ? (
                   <p className="text-xs text-muted-foreground">Waiting to sync</p>
                 ) : null}
@@ -437,6 +448,48 @@ export function BookDetail({
                 />
               </dl>
             </div>
+          )}
+        </div>
+      </div>
+
+      <div className="fixed inset-x-0 bottom-0 z-20 border-t bg-background/95 px-page-x py-3 pb-[max(0.75rem,var(--spacing-safe-bottom))] backdrop-blur-sm md:hidden">
+        <div className="mx-auto flex w-full max-w-page gap-2 [&>button]:h-touch [&>button]:flex-1">
+          {editing ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending}
+                onClick={() => {
+                  setForm(formFromBook(book))
+                  setEditing(false)
+                }}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" form="book-edit-form" disabled={pending}>
+                {pending ? "Saving…" : "Save"}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!isbn}
+                onClick={() => setEditing(true)}
+              >
+                Edit
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={!isbn || pending}
+                onClick={() => setDeleteOpen(true)}
+              >
+                Remove
+              </Button>
+            </>
           )}
         </div>
       </div>

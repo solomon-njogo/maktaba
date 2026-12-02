@@ -2,11 +2,12 @@
 
 import { useMemo, useState } from "react"
 import Image from "next/image"
-import { BookOpenIcon } from "lucide-react"
-import { toast } from "sonner"
+import { BookOpenIcon, CheckIcon } from "lucide-react"
 
 import { useLibrary } from "@/components/books/library-provider"
-import { StatusBadge } from "@/components/books/status-badge"
+import { moveBookStatus } from "@/components/books/move-book-status"
+import { BorrowedBadge, StatusBadge } from "@/components/books/status-badge"
+import { QuickStatusPicker } from "@/components/books/status-picker"
 import { PageShell } from "@/components/layout/page-shell"
 import { AppLink } from "@/components/offline/app-link"
 import { Button, buttonVariants } from "@/components/ui/button"
@@ -20,22 +21,15 @@ import {
 } from "@/components/ui/sheet"
 import { Spinner } from "@/components/ui/spinner"
 import { useMdUp } from "@/hooks/use-md-up"
-import { ApiError } from "@/lib/api/books"
-import { updateLocalBook } from "@/lib/offline/books-repository"
 import type { LocalBook } from "@/lib/offline/types"
 import {
   booksWaitingToStart,
+  countDestinations,
   pickReadingCard,
   shelfCounts,
 } from "@/lib/shelf"
+import { formatCalendarDate } from "@/lib/status"
 import { cn } from "@/lib/utils"
-
-const COUNTS = [
-  { key: "shelf", label: "Shelf" },
-  { key: "borrowed", label: "Borrowed" },
-  { key: "tbr", label: "TBR" },
-  { key: "toBuy", label: "To-Buy" },
-] as const
 
 function bookKey(book: LocalBook) {
   return book.ISBN ?? book.id ?? `${book.Title}-${book.Author}`
@@ -48,26 +42,6 @@ function bookHref(book: LocalBook) {
 
 function coverUrl(book: LocalBook) {
   return book.coverUrl ?? book.Thumbnail
-}
-
-function localToday() {
-  const now = new Date()
-  const month = String(now.getMonth() + 1).padStart(2, "0")
-  const day = String(now.getDate()).padStart(2, "0")
-  return `${now.getFullYear()}-${month}-${day}`
-}
-
-function displayDate(value?: string) {
-  const iso = value?.slice(0, 10) ?? ""
-  if (!iso) return ""
-  const [year, month, day] = iso.split("-").map(Number)
-  if (!year || !month || !day) return iso
-  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  })
 }
 
 function CoverArt({
@@ -136,24 +110,31 @@ export function LibraryHome() {
       ) : (
         <>
           <section aria-label="Shelf summary">
-            <dl className="grid grid-cols-2 overflow-hidden rounded-2xl bg-summary text-summary-foreground sm:grid-cols-4">
-              {COUNTS.map((item, index) => (
-                <div
+            <ul className="grid grid-cols-2 overflow-hidden rounded-2xl bg-summary text-summary-foreground sm:grid-cols-4">
+              {countDestinations.map((item, index) => (
+                <li
                   key={item.key}
                   className={cn(
-                    "min-w-0 px-3 py-2.5 sm:px-4",
+                    "min-w-0",
                     index % 2 === 1 && "border-l border-white/15",
                     index >= 2 && "border-t border-white/15 sm:border-t-0",
                     index > 0 && "sm:border-l sm:border-white/15"
                   )}
                 >
-                  <dt className="text-xs text-summary-foreground/70">{item.label}</dt>
-                  <dd className="text-sm tabular-nums sm:text-base">
-                    {counts[item.key]}
-                  </dd>
-                </div>
+                  <AppLink
+                    href={item.href}
+                    className="flex min-h-touch flex-col justify-center px-3 py-2.5 transition-colors hover:bg-white/10 focus-visible:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-summary-foreground/40 focus-visible:ring-inset sm:px-4"
+                  >
+                    <span className="text-xs text-summary-foreground/70">
+                      {item.label}
+                    </span>
+                    <span className="text-sm tabular-nums sm:text-base">
+                      {counts[item.key]}
+                    </span>
+                  </AppLink>
+                </li>
               ))}
-            </dl>
+            </ul>
           </section>
           <section aria-label="Reading" className="flex flex-col gap-3">
             {reading ? (
@@ -170,32 +151,65 @@ export function LibraryHome() {
 
 function ReadingCard({ book }: { book: LocalBook }) {
   const href = bookHref(book)
-  const started = displayDate(book.StartDate)
+  const started = formatCalendarDate(book.StartDate)
+  const [pending, setPending] = useState(false)
+
+  async function handleMarkDone() {
+    if (!book.ISBN || pending) return
+    setPending(true)
+    try {
+      await moveBookStatus(book, "Done")
+    } finally {
+      setPending(false)
+    }
+  }
 
   return (
     <article className="rounded-2xl bg-card/80 p-3 shadow-[0_12px_40px_-18px_oklch(0.35_0.03_70/0.45)] ring-1 ring-foreground/10 backdrop-blur-xl sm:p-4">
       <div className="flex items-start gap-3 sm:gap-4">
         <CoverFrame book={book} sizes="80px" className="w-16 shrink-0 sm:w-20" />
         <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
+          <p className="text-xs text-muted-foreground">Currently reading</p>
           <h2 className="font-heading text-base leading-snug sm:text-lg">{book.Title}</h2>
           {book.Author ? (
             <p className="text-sm text-muted-foreground">{book.Author}</p>
           ) : null}
-          <StatusBadge status={book.Status} borrowed={book.Borrowed} />
+          {book.ISBN ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <QuickStatusPicker book={book} disabled={pending} />
+              {book.Borrowed === "Yes" ? <BorrowedBadge /> : null}
+            </div>
+          ) : (
+            <StatusBadge status={book.Status} borrowed={book.Borrowed} />
+          )}
           {started ? (
             <p className="text-xs text-muted-foreground">Started {started}</p>
           ) : null}
-          {href ? (
-            <AppLink
-              href={href}
-              className={cn(
-                buttonVariants({ size: "sm" }),
-                "mt-1 h-touch rounded-full bg-white px-4 text-foreground shadow-sm ring-1 ring-foreground/10 hover:bg-white/90 md:h-8"
-              )}
-            >
-              Open
-            </AppLink>
-          ) : null}
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            {book.ISBN ? (
+              <Button
+                type="button"
+                size="sm"
+                disabled={pending}
+                onClick={() => void handleMarkDone()}
+                className="h-touch rounded-full px-4 md:h-8"
+              >
+                <CheckIcon data-icon="inline-start" />
+                Mark done
+              </Button>
+            ) : null}
+            {href ? (
+              <AppLink
+                href={href}
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "sm" }),
+                  "h-touch rounded-full bg-white px-4 text-foreground shadow-sm ring-1 ring-foreground/10 hover:bg-white/90 md:h-8"
+                )}
+              >
+                Open
+              </AppLink>
+            ) : null}
+          </div>
         </div>
       </div>
     </article>
@@ -211,16 +225,39 @@ function StartReadingCard({ books }: { books: LocalBook[] }) {
     if (!book.ISBN || pendingIsbn) return
     setPendingIsbn(book.ISBN)
     try {
-      await updateLocalBook(book.ISBN, {
-        Status: "Reading",
-        StartDate: localToday(),
-      })
-      setOpen(false)
-    } catch (error) {
-      toast.error(error instanceof ApiError ? error.message : "Could not start reading.")
+      const moved = await moveBookStatus(book, "Reading")
+      if (moved) setOpen(false)
     } finally {
       setPendingIsbn(null)
     }
+  }
+
+  if (books.length === 0) {
+    return (
+      <div className="flex flex-col items-start gap-3 rounded-2xl bg-card/80 p-4 ring-1 ring-foreground/10 backdrop-blur-xl sm:p-5">
+        <h2 className="font-heading text-base sm:text-lg">Nothing waiting to start</h2>
+        <p className="text-sm text-muted-foreground">
+          Add a book or move a shelf title to TBR, then start it from here.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <AppLink
+            href="/add"
+            className={cn(buttonVariants({ size: "sm" }), "h-touch md:h-8")}
+          >
+            Add a book
+          </AppLink>
+          <AppLink
+            href="/library"
+            className={cn(
+              buttonVariants({ variant: "outline", size: "sm" }),
+              "h-touch md:h-8"
+            )}
+          >
+            Browse library
+          </AppLink>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -233,7 +270,14 @@ function StartReadingCard({ books }: { books: LocalBook[] }) {
           />
         }
       >
-        <span className="font-heading text-base sm:text-lg">Start reading.</span>
+        <span className="flex flex-col items-start gap-1">
+          <span className="font-heading text-base sm:text-lg">Start reading</span>
+          <span className="text-sm font-normal text-muted-foreground">
+            {books.length === 1
+              ? "1 title waiting in TBR"
+              : `${books.length} titles waiting in TBR`}
+          </span>
+        </span>
       </SheetTrigger>
       <SheetContent
         side={mdUp ? "right" : "bottom"}
@@ -242,41 +286,37 @@ function StartReadingCard({ books }: { books: LocalBook[] }) {
         <SheetHeader>
           <SheetTitle>Start reading</SheetTitle>
           <SheetDescription>
-            TBR books that are not Borrowed, in title order.
+            TBR books that are not borrowed, in title order.
           </SheetDescription>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4">
-          {books.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Nothing is waiting.</p>
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {books.map((book) => (
-                <li key={bookKey(book)}>
-                  <button
-                    type="button"
-                    disabled={!book.ISBN || pendingIsbn !== null}
-                    onClick={() => void startReading(book)}
-                    className="flex w-full items-center gap-3 rounded-xl p-2 text-left ring-1 ring-foreground/10 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring disabled:opacity-50"
-                  >
-                    <CoverFrame
-                      book={book}
-                      sizes="48px"
-                      className="w-10 shrink-0 sm:w-12"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">{book.Title}</span>
-                      {book.Author ? (
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {book.Author}
-                        </span>
-                      ) : null}
-                    </span>
-                    {pendingIsbn === book.ISBN ? <Spinner /> : null}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+          <ul className="flex flex-col gap-2">
+            {books.map((book) => (
+              <li key={bookKey(book)}>
+                <button
+                  type="button"
+                  disabled={!book.ISBN || pendingIsbn !== null}
+                  onClick={() => void startReading(book)}
+                  className="flex w-full items-center gap-3 rounded-xl p-2 text-left ring-1 ring-foreground/10 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring disabled:opacity-50"
+                >
+                  <CoverFrame
+                    book={book}
+                    sizes="48px"
+                    className="w-10 shrink-0 sm:w-12"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{book.Title}</span>
+                    {book.Author ? (
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {book.Author}
+                      </span>
+                    ) : null}
+                  </span>
+                  {pendingIsbn === book.ISBN ? <Spinner /> : null}
+                </button>
+              </li>
+            ))}
+          </ul>
         </div>
       </SheetContent>
     </Sheet>
