@@ -84,3 +84,27 @@ export function appendIsbnToInput(raw: string, isbn: string): string {
   if (!trimmed) return isbn
   return `${trimmed}\n${isbn}`
 }
+
+/** Convert a valid 10-digit ISBN to its canonical 13-digit 978-prefixed ISBN-13. */
+export function isbn10ToIsbn13(raw: string): string | null {
+  const cleaned = cleanIsbnString(raw)
+  if (cleaned.length !== 10 || !ISBN_10.test(cleaned)) return null
+  const core = `978${cleaned.slice(0, 9)}`
+  let sum = 0
+  for (let i = 0; i < 12; i += 1) {
+    const digit = Number(core[i])
+    sum += i % 2 === 0 ? digit : digit * 3
+  }
+  const check = (10 - (sum % 10)) % 10
+  return `${core}${check}`
+}
+
+/** Return a canonical 13-digit ISBN when given either an ISBN-13 or ISBN-10. */
+export function normalizeToIsbn13(raw: string): string | null {
+  const cleaned = cleanIsbnString(raw)
+  if (cleaned.length === 13 && ISBN_13.test(cleaned)) return cleaned
+  if (cleaned.length === 10 && ISBN_10.test(cleaned)) {
+    return isbn10ToIsbn13(cleaned)
+  }
+  return null
+}

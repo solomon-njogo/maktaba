@@ -18,7 +18,7 @@ export function AddFab({ bottomOffset }: Props) {
   const insets = useSafeAreaInsets();
   const bottom = bottomOffset ?? insets.bottom + TAB_BAR_HEIGHT + 12;
 
-  if (pathname === '/add') {
+  if (pathname === '/add' || pathname.startsWith('/add/')) {
     return null;
   }
 

@@ -8,7 +8,7 @@ import type {
   GoogleBooksVolumeInfo,
   OpenLibraryResponse,
 } from "@/types/books"
-import { cleanIsbnString } from "@/lib/isbn"
+import { cleanIsbnString, isCompleteIsbn } from "@/lib/isbn"
 
 import {
   __resetAirtableForTests,
@@ -1111,7 +1111,7 @@ export function requireIsbn(raw: string | undefined): string {
     throw new HttpError(400, "A valid ISBN string parameter is required.")
   }
   const isbn = cleanIsbnString(raw)
-  if (!isbn) {
+  if (!isbn || !isCompleteIsbn(isbn)) {
     throw new HttpError(400, "A valid ISBN string parameter is required.")
   }
   return isbn

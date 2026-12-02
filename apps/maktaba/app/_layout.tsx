@@ -64,6 +64,14 @@ export default function RootLayout() {
           contentStyle: { backgroundColor: Colors.light.background },
         }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="add"
+          options={{
+            title: 'Add',
+            presentation: 'modal',
+            headerShown: true,
+          }}
+        />
         <Stack.Screen name="reading" options={{ title: 'Reading' }} />
         <Stack.Screen name="tbr" options={{ title: 'TBR' }} />
         <Stack.Screen name="done" options={{ title: 'Done' }} />

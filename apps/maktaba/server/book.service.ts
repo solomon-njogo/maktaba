@@ -1184,7 +1184,7 @@ export function requireIsbn(raw: string | undefined): string {
     throw new HttpError(400, "A valid ISBN string parameter is required.")
   }
   const isbn = cleanIsbnString(raw)
-  if (!isbn) {
+  if (!isbn || !isCompleteIsbn(isbn)) {
     throw new HttpError(400, "A valid ISBN string parameter is required.")
   }
   return isbn

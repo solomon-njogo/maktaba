@@ -12,10 +12,10 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { SymbolView } from 'expo-symbols';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { GenrePicker } from '@/components/genre-picker';
 import {
   IsbnBarcodeScanner,
   useCameraAvailable,
@@ -29,480 +29,579 @@ import {
   MUTED,
   PAPER,
 } from '@/constants/MaktabaPalette';
+import { ApiError, lookupBook } from '@/lib/api/books';
 import {
-  ApiError,
-  enrichCatalogCandidate,
-  lookupBook,
-  searchCatalog,
-} from '@/lib/api/books';
-import {
-  cleanIsbnString,
-  isCompleteIsbn,
+  appendIsbnToInput,
+  debouncedIsbn10Candidate,
+  immediateLookupIsbns,
   isLookupReadyIsbn,
-  normalizeToIsbn13,
+  parseIsbnList,
 } from '@/lib/isbn';
-import {
-  createLocalBook,
-  updateLocalBook,
-} from '@/lib/offline/books-repository';
-import type { LocalBook } from '@/lib/offline/types';
-import { STATUS_META, statusMovePatch } from '@/lib/status';
-import type {
-  BookStatus,
-  CatalogSearchCandidate,
-  FormattedBookResponse,
-} from '@/types/books';
+import { createLocalBook } from '@/lib/offline/books-repository';
+import { STATUS_META } from '@/lib/status';
+import type { BookStatus, FormattedBookResponse } from '@/types/books';
 
-type AddMode = 'search' | 'isbn';
+const LOOKUP_DEBOUNCE_MS = 400;
+const LOOKUP_CONCURRENCY = 4;
+const STATUS_CHOICES: BookStatus[] = ['TBR', 'Reading', 'Done', 'To-Buy'];
 
-const STATUS_CHOICES: BookStatus[] = ['To-Buy', 'TBR', 'Reading', 'Done'];
-const ISBN_STATUS_CHOICES: BookStatus[] = ['TBR', 'Reading', 'Done', 'To-Buy'];
+const OFFLINE_LOOKUP_ERROR =
+  'Catalog lookup needs a network. Enter the title below, or save the ISBN to look up later.';
 
-function normalizeLooseTitle(title: string): string {
-  return title
-    .toLowerCase()
-    .split(':')[0]
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+type LookupRow = {
+  isbn: string;
+  status: 'pending' | 'found' | 'inLibrary' | 'error' | 'added';
+  book?: FormattedBookResponse;
+  error?: string;
+};
 
-function findMatchingLibraryBook(
-  books: LocalBook[],
-  candidate: { isbn?: string; isbn13?: string; isbn10?: string; title?: string; author?: string }
-): LocalBook | undefined {
-  const candidateIsbn13 =
-    candidate.isbn13 ??
-    (candidate.isbn ? normalizeToIsbn13(candidate.isbn) : null) ??
-    (candidate.isbn10 ? normalizeToIsbn13(candidate.isbn10) : null);
-  const candidateClean = candidate.isbn ? cleanIsbnString(candidate.isbn) : '';
-
-  for (const b of books) {
-    if (b.deleted) continue;
-    const bookIsbn = b.ISBN ? cleanIsbnString(b.ISBN) : '';
-    if (!bookIsbn) continue;
-    if (candidateClean && bookIsbn === candidateClean) return b;
-    if (candidateIsbn13 && normalizeToIsbn13(bookIsbn) === candidateIsbn13) {
-      return b;
-    }
-  }
-
-  const normTitle = candidate.title ? normalizeLooseTitle(candidate.title) : '';
-  const normAuthor = (candidate.author ?? '').toLowerCase().trim();
-  if (!normTitle) return undefined;
-
-  return books.find((b) => {
-    if (b.deleted) return false;
-    if (normalizeLooseTitle(b.Title) !== normTitle) return false;
-    if (!normAuthor || !b.Author) return true;
-    const bLast = b.Author.toLowerCase().trim().split(/\s+/).pop() ?? '';
-    const cLast = normAuthor.split(/\s+/).pop() ?? '';
-    return Boolean(bLast && cLast && bLast === cLast);
-  });
-}
+type AddedResult = {
+  isbn: string;
+  title: string;
+  count?: number;
+};
 
 function firstParam(value: string | string[] | undefined): string {
   if (Array.isArray(value)) return value[0] ?? '';
   return value ?? '';
 }
 
+function isOnline() {
+  return typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean'
+    ? navigator.onLine
+    : true;
+}
+
 export default function AddScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const params = useLocalSearchParams<{ q?: string; isbn?: string }>();
-  const paramQ = firstParam(params.q);
+  const params = useLocalSearchParams<{ isbn?: string; scan?: string }>();
   const paramIsbn = firstParam(params.isbn);
+  const wantScan = firstParam(params.scan) === '1';
   const { books, refresh } = useLibrary();
   const canScan = useCameraAvailable();
 
-  const [mode, setMode] = useState<AddMode>(paramIsbn ? 'isbn' : 'search');
-
-  // --- Global catalog search state ---
-  const [searchQuery, setSearchQuery] = useState(paramQ);
-  const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [searchResults, setSearchResults] = useState<CatalogSearchCandidate[]>(
-    []
-  );
-  const [hasSearched, setHasSearched] = useState(false);
-  const searchAbortRef = useRef<AbortController | null>(null);
-  const bootstrappedParams = useRef(false);
-
-  // Selected search candidate review/edit state
-  const [selected, setSelected] = useState<CatalogSearchCandidate | null>(null);
-  const [enriching, setEnriching] = useState(false);
-  const [candTitle, setCandTitle] = useState('');
-  const [candAuthor, setCandAuthor] = useState('');
-  const [candIsbn, setCandIsbn] = useState('');
-  const [candGenre, setCandGenre] = useState('');
-  const [candDescription, setCandDescription] = useState('');
-  const [candCover, setCandCover] = useState('');
-  const [candStatus, setCandStatus] = useState<BookStatus>('To-Buy');
-  const [savingCandidate, setSavingCandidate] = useState(false);
-
-  // --- ISBN / Scan state ---
-  const [isbnRaw, setIsbnRaw] = useState(paramIsbn);
-  const [lookupResult, setLookupResult] =
-    useState<FormattedBookResponse | null>(null);
-  const [lookupError, setLookupError] = useState<string | null>(null);
-  const [lookingUp, setLookingUp] = useState(false);
+  const [raw, setRaw] = useState(paramIsbn);
+  const [bulkMode, setBulkMode] = useState(false);
+  const [rows, setRows] = useState<Record<string, LookupRow>>({});
+  const [manualOpen, setManualOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
   const [genre, setGenre] = useState('');
-  const [description, setDescription] = useState('');
   const [status, setStatus] = useState<BookStatus>('TBR');
   const [saving, setSaving] = useState(false);
-  const [scanning, setScanning] = useState(false);
+  const [addingIsbn, setAddingIsbn] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(Boolean(wantScan && canScan));
+  const [scanHint, setScanHint] = useState<string | null>(null);
+  const [added, setAdded] = useState<AddedResult | null>(null);
 
-  const cleanedIsbn = useMemo(() => cleanIsbnString(isbnRaw), [isbnRaw]);
-  const canLookup = isLookupReadyIsbn(cleanedIsbn);
-  const inLibrary = useMemo(
-    () =>
-      Boolean(
-        cleanedIsbn &&
-          books.some((b) => b.ISBN === cleanedIsbn && !b.deleted)
-      ),
-    [books, cleanedIsbn]
+  const booksRef = useRef(books);
+  booksRef.current = books;
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  const generationRef = useRef(0);
+  const inflightRef = useRef(new Set<string>());
+  const cacheRef = useRef(new Map<string, LookupRow>());
+  const activeRef = useRef(0);
+  const waitersRef = useRef<Array<() => void>>([]);
+  const bootstrappedScan = useRef(false);
+
+  const displayIsbns = useMemo(() => {
+    const all = parseIsbnList(raw).filter(isLookupReadyIsbn);
+    if (bulkMode) return all;
+    return all.slice(0, 1);
+  }, [raw, bulkMode]);
+
+  const isBulk = bulkMode && displayIsbns.length > 1;
+  const singleIsbn = displayIsbns.length === 1 ? displayIsbns[0] : undefined;
+  const singleRow = singleIsbn ? rows[singleIsbn] : undefined;
+  const alreadyInLibrary = Boolean(
+    singleRow?.status === 'inLibrary' || singleRow?.status === 'added'
   );
+  const addableIsbns = displayIsbns.filter(
+    (isbn) => rows[isbn]?.status === 'found'
+  );
+  const lookingUp =
+    displayIsbns.some((isbn) => !rows[isbn] || rows[isbn].status === 'pending') ||
+    Boolean(debouncedIsbn10Candidate(raw) && !isBulk);
 
-  // If the scanned/looked-up ISBN isn't on the shelf yet, check whether it matches a To-Buy entry by title/author
-  const matchingToBuy = useMemo(() => {
-    if (inLibrary || !cleanedIsbn) return undefined;
-    const matchTitle = title.trim() || lookupResult?.Title;
-    if (!matchTitle) return undefined;
-    const match = findMatchingLibraryBook(books, {
-      title: matchTitle,
-      author: author.trim() || lookupResult?.Author,
-    });
-    if (match && match.Status === 'To-Buy' && match.ISBN !== cleanedIsbn) {
-      return match;
-    }
-    return undefined;
-  }, [books, inLibrary, cleanedIsbn, title, author, lookupResult]);
-
-  const cleanedCandIsbn = useMemo(() => cleanIsbnString(candIsbn), [candIsbn]);
-  const candInLibrary = useMemo(() => {
-    if (!selected) return undefined;
-    return findMatchingLibraryBook(books, {
-      isbn: cleanedCandIsbn || selected.isbn,
-      isbn13: selected.isbn13,
-      isbn10: selected.isbn10,
-      title: candTitle || selected.title,
-      author: candAuthor || selected.author,
-    });
-  }, [books, selected, cleanedCandIsbn, candTitle, candAuthor]);
-
-  async function handleSearch() {
-    const q = searchQuery.trim();
-    if (q.length < 2) {
-      Alert.alert('Search query', 'Enter at least 2 characters to search.');
-      return;
-    }
-
-    searchAbortRef.current?.abort();
-    const controller = new AbortController();
-    searchAbortRef.current = controller;
-
-    setSearching(true);
-    setSearchError(null);
-    setSelected(null);
-    setHasSearched(true);
-    try {
-      const response = await searchCatalog(q, 12, controller.signal);
-      setSearchResults(response.results);
-    } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') return;
-      setSearchError(
-        error instanceof ApiError
-          ? error.message
-          : error instanceof Error
-            ? error.message
-            : 'Catalog search failed.'
-      );
-      setSearchResults([]);
-    } finally {
-      setSearching(false);
-    }
+  function resetForm() {
+    generationRef.current += 1;
+    inflightRef.current.clear();
+    cacheRef.current.clear();
+    setRaw('');
+    setRows({});
+    setManualOpen(false);
+    setTitle('');
+    setAuthor('');
+    setGenre('');
+    setStatus('TBR');
+    setSaving(false);
+    setAddingIsbn(null);
+    setScanning(false);
+    setScanHint(null);
   }
 
-  async function handleSelectCandidate(candidate: CatalogSearchCandidate) {
-    setSelected(candidate);
-    setCandTitle(candidate.title);
-    setCandAuthor(candidate.author);
-    setCandIsbn(candidate.isbn ?? '');
-    setCandGenre(candidate.genre ?? '');
-    setCandDescription(candidate.description ?? '');
-    setCandCover(candidate.coverUrl ?? '');
-    setCandStatus('To-Buy');
+  function startAnother() {
+    setAdded(null);
+    setBulkMode(false);
+    resetForm();
+  }
 
-    if (candidate.missingFields.length > 0) {
-      setEnriching(true);
-      try {
-        const enriched = await enrichCatalogCandidate(candidate);
-        setSelected((current) =>
-          current?.id === candidate.id ? enriched : current
-        );
-        setCandDescription((prev) => prev || enriched.description || '');
-        setCandGenre((prev) => prev || enriched.genre || '');
-        setCandCover((prev) => prev || enriched.coverUrl || '');
-        setCandIsbn((prev) => prev || enriched.isbn || '');
-      } catch {
-        // Non-fatal: user can still edit and save with Stage-1 metadata
-      } finally {
-        setEnriching(false);
+  function acquireSlot() {
+    return new Promise<void>((resolve) => {
+      if (activeRef.current < LOOKUP_CONCURRENCY) {
+        activeRef.current += 1;
+        resolve();
+        return;
       }
-    }
-  }
-
-  async function handleSaveCandidate() {
-    if (!selected) return;
-    if (!candTitle.trim()) {
-      Alert.alert('Title required', 'Enter a title before saving.');
-      return;
-    }
-    if (!cleanedCandIsbn || !isCompleteIsbn(cleanedCandIsbn)) {
-      Alert.alert(
-        'ISBN required',
-        'Every book in Maktaba needs an ISBN-10 or ISBN-13. Enter one manually or pick another edition.'
-      );
-      return;
-    }
-    if (books.some((b) => !b.deleted && b.ISBN === cleanedCandIsbn)) {
-      Alert.alert(
-        'Already in library',
-        `ISBN ${cleanedCandIsbn} is already in your library.`
-      );
-      return;
-    }
-
-    setSavingCandidate(true);
-    try {
-      await createLocalBook(cleanedCandIsbn, {
-        Title: candTitle.trim(),
-        Author: candAuthor.trim(),
-        Genre: candGenre.trim() || undefined,
-        Description: candDescription.trim() || undefined,
-        Thumbnail: candCover.trim() || undefined,
-        Status: candStatus,
+      waitersRef.current.push(() => {
+        activeRef.current += 1;
+        resolve();
       });
-      await refresh();
-      const savedIsbn = cleanedCandIsbn;
-      const savedTitle = candTitle.trim();
-      setSelected(null);
-      Alert.alert(
-        'Saved',
-        `“${savedTitle}” added to ${STATUS_META[candStatus].label}.`,
-        [
-          {
-            text: 'View',
-            onPress: () => router.push(`/books/${savedIsbn}`),
-          },
-          { text: 'OK', style: 'cancel' },
-        ]
-      );
-    } catch (error) {
-      Alert.alert(
-        'Could not save',
-        error instanceof ApiError ? error.message : 'Save failed.'
-      );
-    } finally {
-      setSavingCandidate(false);
-    }
+    });
   }
 
-  async function handleLookup() {
-    if (!canLookup) {
-      Alert.alert('Invalid ISBN', 'Enter a complete ISBN-10 or ISBN-13.');
-      return;
-    }
-    if (inLibrary) {
-      Alert.alert('Already in library', 'This ISBN is already on your shelf.');
+  function releaseSlot() {
+    activeRef.current = Math.max(0, activeRef.current - 1);
+    const next = waitersRef.current.shift();
+    if (next) next();
+  }
+
+  async function runLookup(isbn: string, gen: number) {
+    if (gen !== generationRef.current) return;
+
+    const current = rowsRef.current[isbn];
+    if (current && current.status !== 'pending') return;
+
+    const cached = cacheRef.current.get(isbn);
+    if (cached && cached.status !== 'pending') {
+      setRows((prev) => ({ ...prev, [isbn]: cached }));
       return;
     }
 
-    setLookingUp(true);
-    setLookupError(null);
-    setLookupResult(null);
+    if (inflightRef.current.has(isbn)) return;
+    inflightRef.current.add(isbn);
+    setRows((prev) => ({
+      ...prev,
+      [isbn]:
+        prev[isbn]?.status === 'added'
+          ? prev[isbn]
+          : { isbn, status: 'pending' },
+    }));
+
+    await acquireSlot();
     try {
-      const book = await lookupBook(cleanedIsbn);
-      setLookupResult(book);
-      setTitle(book.Title);
-      setAuthor(book.Author);
-      setGenre(book.Genre ?? '');
-      setDescription(book.Description ?? '');
+      if (gen !== generationRef.current) return;
+
+      const local = booksRef.current.find(
+        (book) => book.ISBN === isbn && !book.deleted
+      );
+      if (local) {
+        const row: LookupRow = {
+          isbn,
+          status: 'inLibrary',
+          book: { ...local, inLibrary: true },
+        };
+        cacheRef.current.set(isbn, row);
+        setRows((prev) =>
+          prev[isbn]?.status === 'added' ? prev : { ...prev, [isbn]: row }
+        );
+        return;
+      }
+
+      if (!isOnline()) {
+        const row: LookupRow = {
+          isbn,
+          status: 'error',
+          error: OFFLINE_LOOKUP_ERROR,
+        };
+        cacheRef.current.set(isbn, row);
+        setRows((prev) =>
+          prev[isbn]?.status === 'added' ? prev : { ...prev, [isbn]: row }
+        );
+        return;
+      }
+
+      const book = await lookupBook(isbn);
+      if (gen !== generationRef.current) return;
+      const row: LookupRow = book.inLibrary
+        ? { isbn, status: 'inLibrary', book }
+        : { isbn, status: 'found', book };
+      cacheRef.current.set(isbn, row);
+      setRows((prev) =>
+        prev[isbn]?.status === 'added' ? prev : { ...prev, [isbn]: row }
+      );
     } catch (error) {
-      const message =
-        error instanceof ApiError
-          ? error.message
-          : error instanceof Error
-            ? error.message
-            : 'Lookup failed.';
-      setLookupError(message);
-      setTitle('');
-      setAuthor('');
-      setGenre('');
-      setDescription('');
+      if (gen !== generationRef.current) return;
+      const row: LookupRow = {
+        isbn,
+        status: 'error',
+        error: error instanceof ApiError ? error.message : 'Lookup failed.',
+      };
+      cacheRef.current.set(isbn, row);
+      setRows((prev) =>
+        prev[isbn]?.status === 'added' ? prev : { ...prev, [isbn]: row }
+      );
     } finally {
-      setLookingUp(false);
+      inflightRef.current.delete(isbn);
+      releaseSlot();
     }
   }
 
   useEffect(() => {
-    if (bootstrappedParams.current) return;
-    if (!paramQ && !paramIsbn) return;
-    bootstrappedParams.current = true;
+    if (added) return;
+    const gen = generationRef.current;
+    const source = bulkMode ? raw : (parseIsbnList(raw)[0] ?? raw);
+    const immediate = immediateLookupIsbns(source).slice(
+      0,
+      bulkMode ? undefined : 1
+    );
+    const delayed = bulkMode
+      ? debouncedIsbn10Candidate(raw)
+      : debouncedIsbn10Candidate(source);
+    const keep = new Set(
+      (bulkMode
+        ? parseIsbnList(raw)
+        : parseIsbnList(raw).slice(0, 1)
+      ).filter(isLookupReadyIsbn)
+    );
 
-    if (paramIsbn && isLookupReadyIsbn(cleanIsbnString(paramIsbn))) {
-      setMode('isbn');
-      void (async () => {
-        setLookingUp(true);
-        setLookupError(null);
-        try {
-          const book = await lookupBook(cleanIsbnString(paramIsbn));
-          setLookupResult(book);
-          setTitle(book.Title);
-          setAuthor(book.Author);
-          setGenre(book.Genre ?? '');
-          setDescription(book.Description ?? '');
-        } catch (error) {
-          setLookupError(
-            error instanceof ApiError
-              ? error.message
-              : error instanceof Error
-                ? error.message
-                : 'Lookup failed.'
-          );
-        } finally {
-          setLookingUp(false);
+    setRows((prev) => {
+      const next: Record<string, LookupRow> = {};
+      let changed = Object.keys(prev).length !== keep.size;
+      for (const isbn of keep) {
+        if (prev[isbn]) {
+          next[isbn] = prev[isbn];
+        } else {
+          next[isbn] = { isbn, status: 'pending' };
+          changed = true;
         }
-      })();
-      return;
+      }
+      for (const key of Object.keys(prev)) {
+        if (!keep.has(key)) changed = true;
+      }
+      return changed ? next : prev;
+    });
+
+    for (const isbn of immediate) {
+      void runLookup(isbn, gen);
     }
 
-    if (paramQ.trim().length >= 2) {
-      setMode('search');
-      void (async () => {
-        searchAbortRef.current?.abort();
-        const controller = new AbortController();
-        searchAbortRef.current = controller;
-        setSearching(true);
-        setSearchError(null);
-        setHasSearched(true);
-        try {
-          const response = await searchCatalog(
-            paramQ.trim(),
-            12,
-            controller.signal
-          );
-          setSearchResults(response.results);
-        } catch (error) {
-          if (error instanceof Error && error.name === 'AbortError') return;
-          setSearchError(
-            error instanceof ApiError
-              ? error.message
-              : error instanceof Error
-                ? error.message
-                : 'Catalog search failed.'
-          );
-          setSearchResults([]);
-        } finally {
-          setSearching(false);
-        }
-      })();
-    }
-  }, [paramQ, paramIsbn]);
+    if (!delayed || (!bulkMode && keep.size > 0)) return;
+    const timer = setTimeout(() => {
+      void runLookup(delayed, gen);
+    }, LOOKUP_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+    // runLookup reads only refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [raw, bulkMode, added]);
 
-  async function handleConvertToBuy() {
-    if (!matchingToBuy?.ISBN || !cleanedIsbn) return;
+  useEffect(() => {
+    if (!singleIsbn || isBulk) return;
+    if (singleRow?.status === 'found' && singleRow.book) {
+      setTitle(singleRow.book.Title);
+      setAuthor(singleRow.book.Author);
+      setGenre(singleRow.book.Genre ?? '');
+      setStatus(singleRow.book.Status);
+    }
+    if (singleRow?.status === 'error') {
+      setManualOpen(true);
+    }
+  }, [singleIsbn, singleRow?.status, singleRow?.book, isBulk]);
+
+  useEffect(() => {
+    if (isBulk) setManualOpen(false);
+  }, [isBulk]);
+
+  useEffect(() => {
+    if (bootstrappedScan.current) return;
+    if (!wantScan || !canScan) return;
+    bootstrappedScan.current = true;
+    setScanning(true);
+  }, [wantScan, canScan]);
+
+  function finishAdded(isbn: string, bookTitle: string, count?: number) {
+    setAdded({ isbn, title: bookTitle, count });
+    resetForm();
+  }
+
+  function markAdded(isbn: string, book?: FormattedBookResponse) {
+    const row: LookupRow = { isbn, status: 'added', book };
+    cacheRef.current.set(isbn, row);
+    setRows((prev) => ({ ...prev, [isbn]: row }));
+  }
+
+  async function handleSavePreview() {
+    if (!singleRow?.book?.ISBN && !singleIsbn) return;
     setSaving(true);
     try {
-      const nextStatus: BookStatus = status === 'To-Buy' ? 'TBR' : status;
-      const patch = {
-        ...statusMovePatch(matchingToBuy, nextStatus),
-        ISBN: cleanedIsbn,
-        ...(lookupResult?.coverUrl ? { Thumbnail: lookupResult.coverUrl } : {}),
-      };
-      await updateLocalBook(matchingToBuy.ISBN, patch);
+      const isbn = singleRow?.book?.ISBN || singleIsbn!;
+      const saved = await createLocalBook(isbn, {
+        Title: singleRow?.book?.Title,
+        Author: singleRow?.book?.Author,
+        Genre: singleRow?.book?.Genre,
+        Status: status,
+        ...(singleRow?.book?.Description
+          ? { Description: singleRow.book.Description }
+          : {}),
+        ...(singleRow?.book?.coverUrl || singleRow?.book?.Thumbnail
+          ? {
+              Thumbnail:
+                singleRow.book.coverUrl ?? singleRow.book.Thumbnail ?? undefined,
+            }
+          : {}),
+      });
       await refresh();
-      const targetIsbn = cleanedIsbn;
-      setIsbnRaw('');
-      setLookupResult(null);
-      setTitle('');
-      setAuthor('');
-      setGenre('');
-      setDescription('');
-      Alert.alert(
-        'Moved to shelf',
-        `Updated “${matchingToBuy.Title}” to ISBN ${targetIsbn} (${STATUS_META[nextStatus].label}).`,
-        [
-          {
-            text: 'View',
-            onPress: () => router.push(`/books/${targetIsbn}`),
-          },
-          { text: 'OK', style: 'cancel' },
-        ]
-      );
+      finishAdded(saved.ISBN || isbn, saved.Title);
     } catch (error) {
       Alert.alert(
-        'Could not update',
-        error instanceof ApiError ? error.message : 'Update failed.'
+        'Could not add',
+        error instanceof ApiError ? error.message : 'Could not add book.'
       );
     } finally {
       setSaving(false);
     }
   }
 
-  async function handleAdd() {
-    if (!cleanedIsbn) {
-      Alert.alert('ISBN required', 'Paste or type an ISBN first.');
-      return;
-    }
-    if (!isLookupReadyIsbn(cleanedIsbn) && !title.trim()) {
-      Alert.alert('Title required', 'Enter a title when lookup is unavailable.');
-      return;
-    }
-    if (inLibrary) {
-      Alert.alert('Already in library', 'This ISBN is already on your shelf.');
-      return;
-    }
-
+  async function handleSaveIsbnOnly() {
+    if (!singleIsbn) return;
     setSaving(true);
     try {
-      const extras = {
-        Status: status,
-        ...(title.trim() ? { Title: title.trim() } : {}),
-        ...(author.trim() ? { Author: author.trim() } : {}),
-        ...(genre.trim() ? { Genre: genre.trim() } : {}),
-        ...(description.trim() ? { Description: description.trim() } : {}),
-        ...(lookupResult?.coverUrl ? { Thumbnail: lookupResult.coverUrl } : {}),
-      };
-      await createLocalBook(cleanedIsbn, extras);
+      const saved = await createLocalBook(singleIsbn, { Status: status });
       await refresh();
-      const savedIsbn = cleanedIsbn;
-      const savedTitle = title.trim() || 'Book';
-      Alert.alert('Added', `${savedTitle} is in your library.`, [
-        {
-          text: 'View',
-          onPress: () => router.push(`/books/${savedIsbn}`),
-        },
-        { text: 'OK', style: 'cancel' },
-      ]);
-      setIsbnRaw('');
-      setLookupResult(null);
-      setLookupError(null);
-      setTitle('');
-      setAuthor('');
-      setGenre('');
-      setDescription('');
-      setStatus('TBR');
+      finishAdded(
+        saved.ISBN || singleIsbn,
+        saved.Title || saved.ISBN || singleIsbn
+      );
     } catch (error) {
       Alert.alert(
         'Could not add',
-        error instanceof ApiError ? error.message : 'Save failed.'
+        error instanceof ApiError ? error.message : 'Could not add book.'
       );
     } finally {
       setSaving(false);
     }
+  }
+
+  async function handleSaveManual() {
+    if (!singleIsbn || !title.trim()) {
+      Alert.alert('Title required', 'Enter a title before saving.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const saved = await createLocalBook(singleIsbn, {
+        Title: title.trim(),
+        Author: author.trim(),
+        Genre: genre.trim(),
+        Status: status,
+      });
+      await refresh();
+      finishAdded(saved.ISBN || singleIsbn, saved.Title);
+    } catch (error) {
+      Alert.alert(
+        'Could not add',
+        error instanceof ApiError ? error.message : 'Could not add book.'
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleAddOne(isbn: string) {
+    const row = rowsRef.current[isbn];
+    if (!row || row.status === 'inLibrary' || row.status === 'added') return;
+    setAddingIsbn(isbn);
+    try {
+      if (row.status === 'found' && row.book) {
+        await createLocalBook(row.book.ISBN || isbn, {
+          Title: row.book.Title,
+          Author: row.book.Author,
+          Genre: row.book.Genre,
+          Status: row.book.Status,
+          ...(row.book.Description
+            ? { Description: row.book.Description }
+            : {}),
+          ...(row.book.coverUrl || row.book.Thumbnail
+            ? {
+                Thumbnail: row.book.coverUrl ?? row.book.Thumbnail ?? undefined,
+              }
+            : {}),
+        });
+        markAdded(isbn, row.book);
+        await refresh();
+        return;
+      }
+      if (row.status === 'error') {
+        await createLocalBook(isbn);
+        markAdded(isbn);
+        await refresh();
+      }
+    } catch (error) {
+      Alert.alert(
+        'Could not add',
+        error instanceof ApiError ? error.message : 'Could not add book.'
+      );
+    } finally {
+      setAddingIsbn(null);
+    }
+  }
+
+  async function handleAddAll() {
+    const targets = displayIsbns.filter(
+      (isbn) => rowsRef.current[isbn]?.status === 'found'
+    );
+    if (targets.length === 0) return;
+    setSaving(true);
+    let addedCount = 0;
+    let failed = 0;
+    const skipped = displayIsbns.filter(
+      (isbn) =>
+        rowsRef.current[isbn]?.status === 'inLibrary' ||
+        rowsRef.current[isbn]?.status === 'added'
+    ).length;
+    let lastIsbn = '';
+    let lastTitle = '';
+    try {
+      for (const isbn of targets) {
+        const row = rowsRef.current[isbn];
+        if (row?.status !== 'found' || !row.book) continue;
+        try {
+          const saved = await createLocalBook(row.book.ISBN || isbn, {
+            Title: row.book.Title,
+            Author: row.book.Author,
+            Genre: row.book.Genre,
+            Status: row.book.Status,
+          });
+          markAdded(isbn, row.book);
+          addedCount += 1;
+          lastIsbn = saved.ISBN || isbn;
+          lastTitle = saved.Title;
+        } catch {
+          failed += 1;
+        }
+      }
+      await refresh();
+      if (addedCount > 0) {
+        const bits = [
+          `Added ${addedCount} ${addedCount === 1 ? 'book' : 'books'}`,
+        ];
+        if (skipped) bits.push(`${skipped} already in library`);
+        if (failed) bits.push(`${failed} failed`);
+        if (addedCount === 1 && lastIsbn) {
+          finishAdded(lastIsbn, lastTitle, 1);
+        } else {
+          finishAdded(lastIsbn || targets[0], lastTitle || 'Books', addedCount);
+          setBulkMode(false);
+        }
+        if (failed || skipped) {
+          Alert.alert('Batch complete', bits.join(' · '));
+        }
+      } else if (failed) {
+        Alert.alert('Could not add', 'None of the books could be saved.');
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function enableBulk() {
+    setBulkMode(true);
+    setManualOpen(false);
+  }
+
+  function disableBulk() {
+    const first = parseIsbnList(raw)[0] ?? '';
+    setRaw(first);
+    setBulkMode(false);
+  }
+
+  function handleRawChange(value: string) {
+    if (!bulkMode && parseIsbnList(value).length > 1) {
+      setBulkMode(true);
+    }
+    setRaw(value);
+  }
+
+  function handleScanned(isbn: string) {
+    setScanHint(null);
+    if (bulkMode) {
+      setRaw((prev) => {
+        const next = appendIsbnToInput(prev, isbn);
+        if (next === prev) {
+          setScanHint('Already scanned');
+          return prev;
+        }
+        setScanHint(`Scanned ${isbn}`);
+        return next;
+      });
+      return;
+    }
+    setRaw(isbn);
+    setScanHint(`Scanned ${isbn}`);
+    setScanning(false);
+  }
+
+  const isBulkAction = isBulk || (bulkMode && displayIsbns.length > 0);
+  const hasSaveActions =
+    !scanning &&
+    (isBulkAction ||
+      manualOpen ||
+      (singleRow?.status === 'found' && !alreadyInLibrary) ||
+      Boolean(
+        singleIsbn &&
+          !alreadyInLibrary &&
+          singleRow?.status !== 'pending' &&
+          !lookingUp
+      ));
+
+  if (added) {
+    return (
+      <View style={[styles.root, { paddingBottom: insets.bottom + 24 }]}>
+        <View style={styles.successBlock}>
+          <Text style={styles.successEyebrow}>
+            {added.count && added.count > 1 ? 'Added to library' : 'Added'}
+          </Text>
+          <Text style={styles.successTitle}>
+            {added.count && added.count > 1
+              ? `${added.count} books are on the shelf.`
+              : `${added.title} is on the shelf.`}
+          </Text>
+        </View>
+        <View style={styles.successActions}>
+          {!(added.count && added.count > 1) ? (
+            <Pressable
+              onPress={() => router.replace(`/books/${added.isbn}`)}
+              style={({ pressed }) => [
+                styles.button,
+                styles.buttonPrimary,
+                pressed && styles.buttonPressed,
+              ]}>
+              <Text style={styles.buttonPrimaryText}>Open book</Text>
+            </Pressable>
+          ) : null}
+          <Pressable
+            onPress={startAnother}
+            style={({ pressed }) => [
+              styles.button,
+              styles.buttonSecondary,
+              pressed && styles.buttonPressed,
+            ]}>
+            <Text style={styles.buttonSecondaryText}>Add another</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => router.replace('/library')}
+            style={({ pressed }) => [
+              styles.button,
+              styles.buttonGhost,
+              pressed && styles.buttonPressed,
+            ]}>
+            <Text style={styles.buttonGhostText}>Go to library</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
   }
 
   return (
@@ -513,191 +612,227 @@ export default function AddScreen() {
         style={styles.root}
         contentContainerStyle={[
           styles.content,
-          { paddingBottom: insets.bottom + 24 },
+          {
+            paddingBottom:
+              insets.bottom + (hasSaveActions ? 120 : 28),
+          },
         ]}
         keyboardShouldPersistTaps="handled">
-        <View style={styles.modeBar}>
+        <Text style={styles.lead}>
+          {bulkMode
+            ? 'Paste several ISBNs, or keep scanning barcodes one after another.'
+            : canScan
+              ? 'Scan a barcode or type an ISBN. Details look up automatically when online.'
+              : 'Type or paste an ISBN. Details look up automatically when online.'}
+        </Text>
+
+        {canScan && !scanning ? (
           <Pressable
-            onPress={() => setMode('search')}
-            style={[
-              styles.modeTab,
-              mode === 'search' && styles.modeTabActive,
+            accessibilityRole="button"
+            accessibilityLabel={bulkMode ? 'Scan barcodes' : 'Scan barcode'}
+            onPress={() => {
+              setScanHint(null);
+              setScanning(true);
+            }}
+            style={({ pressed }) => [
+              styles.scanCta,
+              pressed && styles.buttonPressed,
             ]}>
-            <Text
-              style={[
-                styles.modeTabText,
-                mode === 'search' && styles.modeTabTextActive,
-              ]}>
-              Search Catalog
+            <SymbolView
+              name={{
+                ios: 'barcode.viewfinder',
+                android: 'qr_code_scanner',
+                web: 'qr_code_scanner',
+              }}
+              tintColor={CARD}
+              size={24}
+            />
+            <Text style={styles.scanCtaText}>
+              {bulkMode ? 'Scan barcodes' : 'Scan barcode'}
             </Text>
           </Pressable>
-          <Pressable
-            onPress={() => setMode('isbn')}
-            style={[styles.modeTab, mode === 'isbn' && styles.modeTabActive]}>
-            <Text
-              style={[
-                styles.modeTabText,
-                mode === 'isbn' && styles.modeTabTextActive,
-              ]}>
-              ISBN / Scan
-            </Text>
-          </Pressable>
-        </View>
+        ) : null}
 
-        {mode === 'search' ? (
+        {scanning ? (
           <>
-            <Text style={styles.lead}>
-              Search by ISBN, title, author, or topic across global catalogs to
-              decide what to add to Wishlist.
-            </Text>
-
-            <View style={styles.searchRow}>
-              <TextInput
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                onSubmitEditing={() => void handleSearch()}
-                placeholder="e.g. Dune, Frank Herbert, or ISBN…"
-                placeholderTextColor={MUTED}
-                returnKeyType="search"
-                style={[styles.input, styles.searchInput]}
-              />
+            <IsbnBarcodeScanner
+              onScan={handleScanned}
+              onClose={() => setScanning(false)}
+              onInvalid={() => setScanHint('Not an ISBN barcode')}
+            />
+            {displayIsbns.length > 0 ? (
+              <Text style={styles.hint}>
+                {displayIsbns.length === 1
+                  ? '1 scanned'
+                  : `${displayIsbns.length} scanned`}
+              </Text>
+            ) : null}
+            {scanHint ? <Text style={styles.hint}>{scanHint}</Text> : null}
+          </>
+        ) : (
+          <View style={styles.fieldBlock}>
+            <View style={styles.fieldHeader}>
+              <Text style={styles.label}>{bulkMode ? 'ISBNs' : 'ISBN'}</Text>
               <Pressable
-                onPress={() => void handleSearch()}
-                disabled={searching || searchQuery.trim().length < 2}
-                style={({ pressed }) => [
-                  styles.searchBtn,
-                  (pressed || searching) && styles.buttonPressed,
-                  searchQuery.trim().length < 2 && styles.buttonDisabled,
-                ]}>
-                {searching ? (
-                  <ActivityIndicator color={CARD} size="small" />
-                ) : (
-                  <Text style={styles.searchBtnText}>Search</Text>
-                )}
+                onPress={bulkMode ? disableBulk : enableBulk}
+                hitSlop={8}>
+                <Text style={styles.linkText}>
+                  {bulkMode ? 'One at a time' : 'Add several'}
+                </Text>
               </Pressable>
             </View>
 
-            {searchError ? (
-              <Text style={styles.error}>{searchError}</Text>
+            {bulkMode ? (
+              <TextInput
+                value={raw}
+                onChangeText={handleRawChange}
+                placeholder={'9780143127741\n9780143127742'}
+                placeholderTextColor={MUTED}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                multiline
+                textAlignVertical="top"
+                style={[styles.input, styles.bulkInput]}
+              />
+            ) : (
+              <TextInput
+                value={raw}
+                onChangeText={handleRawChange}
+                placeholder="978… or 10-digit ISBN"
+                placeholderTextColor={MUTED}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                keyboardType="default"
+                returnKeyType="done"
+                style={styles.input}
+              />
+            )}
+
+            {lookingUp ? (
+              <View style={styles.lookingUpRow}>
+                <ActivityIndicator size="small" color={ACCENT} />
+                <Text style={styles.hint}>Looking up…</Text>
+              </View>
+            ) : null}
+            {scanHint && !lookingUp ? (
+              <Text style={styles.hint}>{scanHint}</Text>
+            ) : null}
+          </View>
+        )}
+
+        {!scanning && isBulkAction ? (
+          <View style={styles.batchList}>
+            {displayIsbns.map((isbn) => (
+              <LookupResultRow
+                key={isbn}
+                row={rows[isbn] ?? { isbn, status: 'pending' }}
+                busy={addingIsbn === isbn || saving}
+                onAdd={() => void handleAddOne(isbn)}
+                onOpen={() => router.push(`/books/${isbn}`)}
+              />
+            ))}
+          </View>
+        ) : null}
+
+        {!scanning && !isBulkAction ? (
+          <>
+            {singleRow?.status === 'error' ? (
+              <Text style={styles.error}>{singleRow.error}</Text>
             ) : null}
 
-            {selected ? (
-              <View style={styles.reviewCard}>
-                <View style={styles.reviewHeader}>
-                  <Text style={styles.foundLabel}>Review before saving</Text>
-                  <Pressable onPress={() => setSelected(null)}>
-                    <Text style={styles.linkText}>Back to results</Text>
-                  </Pressable>
-                </View>
+            {singleRow?.status === 'pending' || (singleIsbn && !singleRow) ? (
+              <View style={styles.previewCard}>
+                <ActivityIndicator color={ACCENT} />
+                <Text style={styles.hint}>Looking up this ISBN…</Text>
+              </View>
+            ) : null}
 
-                <View style={styles.reviewTop}>
-                  {candCover ? (
+            {singleRow?.book &&
+            (singleRow.status === 'found' ||
+              singleRow.status === 'inLibrary' ||
+              singleRow.status === 'added') ? (
+              <View style={styles.previewCard}>
+                <View style={styles.previewTop}>
+                  {singleRow.book.coverUrl || singleRow.book.Thumbnail ? (
                     <Image
-                      source={{ uri: candCover }}
-                      style={styles.reviewCover}
+                      source={{
+                        uri:
+                          singleRow.book.coverUrl ??
+                          singleRow.book.Thumbnail ??
+                          undefined,
+                      }}
+                      style={styles.previewCover}
                       resizeMode="cover"
                     />
                   ) : (
-                    <View style={[styles.reviewCover, styles.coverPlaceholder]}>
-                      <Text style={styles.coverPlaceholderText}>No cover</Text>
+                    <View style={[styles.previewCover, styles.coverPlaceholder]}>
+                      <Text style={styles.coverPlaceholderText}>Book</Text>
                     </View>
                   )}
-                  <View style={styles.reviewMeta}>
-                    <Text style={styles.foundTitle} numberOfLines={2}>
-                      {candTitle || selected.title}
+                  <View style={styles.previewMeta}>
+                    <Text style={styles.previewTitle} numberOfLines={3}>
+                      {singleRow.book.Title || singleIsbn}
                     </Text>
-                    <Text style={styles.foundAuthor} numberOfLines={2}>
-                      {candAuthor || selected.author || 'Unknown author'}
+                    <Text style={styles.previewAuthor} numberOfLines={2}>
+                      {singleRow.book.Author || 'Unknown author'}
                     </Text>
-                    {selected.publishYear ? (
-                      <Text style={styles.smallMuted}>
-                        {selected.publishYear}
-                        {selected.publisher ? ` · ${selected.publisher}` : ''}
-                      </Text>
-                    ) : null}
-                    <Text style={styles.smallMuted}>
-                      Sources: {selected.sources.join(', ')}
-                    </Text>
-                    {enriching ? (
-                      <View style={styles.enrichRow}>
-                        <ActivityIndicator size="small" color={ACCENT} />
-                        <Text style={styles.smallMuted}>
-                          Fetching synopsis & details…
-                        </Text>
-                      </View>
+                    {alreadyInLibrary ? (
+                      <Text style={styles.hint}>Already in your library.</Text>
                     ) : null}
                   </View>
                 </View>
 
-                {candInLibrary ? (
-                  <View style={styles.noticeBanner}>
-                    <Text style={styles.noticeText}>
-                      Already in Maktaba as {STATUS_META[candInLibrary.Status].label}{' '}
-                      (ISBN {candInLibrary.ISBN}).
-                    </Text>
-                    {candInLibrary.ISBN ? (
-                      <Pressable
-                        onPress={() =>
-                          router.push(`/books/${candInLibrary.ISBN}`)
-                        }>
-                        <Text style={styles.linkText}>Open existing</Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
+                {alreadyInLibrary && singleIsbn ? (
+                  <Pressable
+                    onPress={() => router.push(`/books/${singleIsbn}`)}
+                    style={({ pressed }) => [
+                      styles.button,
+                      styles.buttonSecondary,
+                      pressed && styles.buttonPressed,
+                    ]}>
+                    <Text style={styles.buttonSecondaryText}>Open book</Text>
+                  </Pressable>
                 ) : null}
+              </View>
+            ) : null}
 
+            {manualOpen && singleIsbn && !alreadyInLibrary ? (
+              <View style={styles.manualBlock}>
+                <Text style={styles.hint}>
+                  Enter details now. They sync when you are back online.
+                </Text>
                 <Text style={styles.label}>Title</Text>
                 <TextInput
-                  value={candTitle}
-                  onChangeText={setCandTitle}
-                  style={styles.input}
+                  value={title}
+                  onChangeText={setTitle}
+                  placeholder="Book title"
                   placeholderTextColor={MUTED}
+                  style={styles.input}
                 />
-
                 <Text style={styles.label}>Author</Text>
                 <TextInput
-                  value={candAuthor}
-                  onChangeText={setCandAuthor}
-                  style={styles.input}
+                  value={author}
+                  onChangeText={setAuthor}
+                  placeholder="Author"
                   placeholderTextColor={MUTED}
-                />
-
-                <Text style={styles.label}>
-                  ISBN {selected.isbn ? '(auto-picked — override on purchase)' : '(required)'}
-                </Text>
-                <TextInput
-                  value={candIsbn}
-                  onChangeText={setCandIsbn}
-                  placeholder="Enter 10 or 13 digit ISBN"
-                  placeholderTextColor={MUTED}
-                  autoCapitalize="characters"
-                  autoCorrect={false}
                   style={styles.input}
                 />
-
                 <Text style={styles.label}>Genre</Text>
-                <GenrePicker value={candGenre} onChange={setCandGenre} />
-
-                <Text style={styles.label}>Synopsis / Description</Text>
                 <TextInput
-                  value={candDescription}
-                  onChangeText={setCandDescription}
-                  placeholder="Book synopsis or notes…"
+                  value={genre}
+                  onChangeText={setGenre}
+                  placeholder="Genre"
                   placeholderTextColor={MUTED}
-                  multiline
-                  numberOfLines={4}
-                  textAlignVertical="top"
-                  style={[styles.input, styles.textArea]}
+                  style={styles.input}
                 />
-
                 <Text style={styles.label}>Status</Text>
                 <View style={styles.statusRow}>
                   {STATUS_CHOICES.map((value) => {
-                    const active = candStatus === value;
+                    const active = status === value;
                     return (
                       <Pressable
                         key={value}
-                        onPress={() => setCandStatus(value)}
+                        onPress={() => setStatus(value)}
                         style={[
                           styles.statusChip,
                           active && styles.statusChipActive,
@@ -713,284 +848,235 @@ export default function AddScreen() {
                     );
                   })}
                 </View>
-
-                <Pressable
-                  onPress={() => void handleSaveCandidate()}
-                  disabled={savingCandidate || !cleanedCandIsbn}
-                  style={({ pressed }) => [
-                    styles.button,
-                    styles.buttonPrimary,
-                    (pressed || savingCandidate) && styles.buttonPressed,
-                    !cleanedCandIsbn && styles.buttonDisabled,
-                  ]}>
-                  {savingCandidate ? (
-                    <ActivityIndicator color={CARD} />
-                  ) : (
-                    <Text style={styles.buttonPrimaryText}>
-                      Add to {STATUS_META[candStatus].label}
-                    </Text>
-                  )}
-                </Pressable>
               </View>
-            ) : (
-              <>
-                {hasSearched && !searching && searchResults.length === 0 && !searchError ? (
-                  <Text style={styles.hint}>
-                    No books found for “{searchQuery.trim()}”. Try another title
-                    or author.
-                  </Text>
-                ) : null}
-
-                {searchResults.map((item) => {
-                  const existing = findMatchingLibraryBook(books, item);
-                  return (
-                    <Pressable
-                      key={item.id}
-                      onPress={() => void handleSelectCandidate(item)}
-                      style={({ pressed }) => [
-                        styles.resultCard,
-                        pressed && styles.buttonPressed,
-                      ]}>
-                      {item.coverUrl ? (
-                        <Image
-                          source={{ uri: item.coverUrl }}
-                          style={styles.resultCover}
-                          resizeMode="cover"
-                        />
-                      ) : (
-                        <View
-                          style={[styles.resultCover, styles.coverPlaceholder]}>
-                          <Text style={styles.coverPlaceholderText}>Book</Text>
-                        </View>
-                      )}
-                      <View style={styles.resultBody}>
-                        <Text style={styles.resultTitle} numberOfLines={2}>
-                          {item.title}
-                        </Text>
-                        <Text style={styles.resultAuthor} numberOfLines={1}>
-                          {item.author || 'Unknown author'}
-                          {item.publishYear ? ` · ${item.publishYear}` : ''}
-                        </Text>
-
-                        <View style={styles.badgeRow}>
-                          {item.genre ? (
-                            <View style={styles.metaBadge}>
-                              <Text style={styles.metaBadgeText}>
-                                {item.genre}
-                              </Text>
-                            </View>
-                          ) : null}
-                          {item.isbn ? (
-                            <View style={styles.metaBadge}>
-                              <Text style={styles.metaBadgeText}>
-                                ISBN {item.isbn}
-                              </Text>
-                            </View>
-                          ) : (
-                            <View style={styles.warnBadge}>
-                              <Text style={styles.warnBadgeText}>No ISBN</Text>
-                            </View>
-                          )}
-                          {existing ? (
-                            <View style={styles.inLibBadge}>
-                              <Text style={styles.inLibBadgeText}>
-                                {existing.Status === 'To-Buy'
-                                  ? 'In Wishlist'
-                                  : 'On Shelf'}
-                              </Text>
-                            </View>
-                          ) : null}
-                        </View>
-
-                        {item.description ? (
-                          <Text style={styles.resultDesc} numberOfLines={3}>
-                            {item.description}
-                          </Text>
-                        ) : (
-                          <Text style={styles.smallMuted}>
-                            Tap to inspect & load synopsis
-                          </Text>
-                        )}
-                      </View>
-                    </Pressable>
-                  );
-                })}
-              </>
-            )}
-          </>
-        ) : (
-          <>
-            <Text style={styles.lead}>
-              Scan or paste an ISBN to look it up, or enter details manually
-              when offline.
-            </Text>
-
-            {scanning ? (
-              <IsbnBarcodeScanner
-                onScan={(raw) => {
-                  setIsbnRaw(raw);
-                  setScanning(false);
-                }}
-                onClose={() => setScanning(false)}
-              />
             ) : null}
 
-            <Text style={styles.label}>ISBN</Text>
-            <TextInput
-              value={isbnRaw}
-              onChangeText={setIsbnRaw}
-              placeholder="978… or 10-digit ISBN"
-              placeholderTextColor={MUTED}
-              autoCapitalize="characters"
-              autoCorrect={false}
-              keyboardType="default"
-              style={styles.input}
-            />
-
-            <View style={styles.rowActions}>
-              {canScan ? (
-                <Pressable
-                  onPress={() => setScanning((v) => !v)}
-                  style={({ pressed }) => [
-                    styles.button,
-                    styles.buttonSecondary,
-                    styles.rowButton,
-                    pressed && styles.buttonPressed,
-                  ]}>
-                  <Text style={styles.buttonSecondaryText}>
-                    {scanning ? 'Hide scanner' : 'Scan'}
-                  </Text>
-                </Pressable>
-              ) : null}
-              <Pressable
-                onPress={() => void handleLookup()}
-                disabled={!canLookup || lookingUp || inLibrary}
-                style={({ pressed }) => [
-                  styles.button,
-                  styles.buttonSecondary,
-                  styles.rowButton,
-                  (pressed || !canLookup || inLibrary) && styles.buttonPressed,
-                  (!canLookup || inLibrary) && styles.buttonDisabled,
-                ]}>
-                {lookingUp ? (
-                  <ActivityIndicator color={INK} />
-                ) : (
-                  <Text style={styles.buttonSecondaryText}>Look up</Text>
-                )}
+            {!manualOpen &&
+            singleIsbn &&
+            singleRow?.status === 'found' &&
+            !alreadyInLibrary ? (
+              <Pressable onPress={() => setManualOpen(true)} hitSlop={8}>
+                <Text style={styles.linkText}>Edit details before saving</Text>
               </Pressable>
-            </View>
-
-            {inLibrary ? (
-              <Text style={styles.hint}>
-                This ISBN is already in your library.
-              </Text>
             ) : null}
 
-            {matchingToBuy ? (
-              <View style={styles.noticeBanner}>
-                <Text style={styles.noticeText}>
-                  Matches “{matchingToBuy.Title}” in Wishlist (ISBN{' '}
-                  {matchingToBuy.ISBN}). Override its ISBN and move it to your
-                  shelf?
-                </Text>
-                <Pressable
-                  onPress={() => void handleConvertToBuy()}
-                  disabled={saving}
-                  style={[styles.button, styles.buttonPrimary]}>
-                  <Text style={styles.buttonPrimaryText}>
-                    Update Wishlist ISBN & Move to Shelf
-                  </Text>
-                </Pressable>
-              </View>
+            {!manualOpen &&
+            singleIsbn &&
+            singleRow?.status === 'found' &&
+            !alreadyInLibrary ? (
+              <>
+                <Text style={styles.label}>Status</Text>
+                <View style={styles.statusRow}>
+                  {STATUS_CHOICES.map((value) => {
+                    const active = status === value;
+                    return (
+                      <Pressable
+                        key={value}
+                        onPress={() => setStatus(value)}
+                        style={[
+                          styles.statusChip,
+                          active && styles.statusChipActive,
+                        ]}>
+                        <Text
+                          style={[
+                            styles.statusChipText,
+                            active && styles.statusChipTextActive,
+                          ]}>
+                          {STATUS_META[value].label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </>
             ) : null}
+          </>
+        ) : null}
 
-            {lookupResult ? (
-              <View style={styles.foundCard}>
-                <Text style={styles.foundLabel}>Found</Text>
-                <Text style={styles.foundTitle}>{lookupResult.Title}</Text>
-                <Text style={styles.foundAuthor}>{lookupResult.Author}</Text>
-              </View>
-            ) : null}
+        <Pressable
+          onPress={() => router.push('/discovery')}
+          style={styles.discoveryLink}
+          hitSlop={8}>
+          <Text style={styles.linkText}>Looking for a title instead? Search Discovery</Text>
+        </Pressable>
+      </ScrollView>
 
-            {lookupError ? (
-              <Text style={styles.error}>{lookupError}</Text>
-            ) : null}
-
-            <Text style={styles.label}>Title</Text>
-            <TextInput
-              value={title}
-              onChangeText={setTitle}
-              placeholder="Book title (required if lookup fails)"
-              placeholderTextColor={MUTED}
-              style={styles.input}
-            />
-            <Text style={styles.label}>Author</Text>
-            <TextInput
-              value={author}
-              onChangeText={setAuthor}
-              placeholder="Author"
-              placeholderTextColor={MUTED}
-              style={styles.input}
-            />
-
-            <Text style={styles.label}>Genre</Text>
-            <GenrePicker value={genre} onChange={setGenre} />
-
-            <Text style={styles.label}>Synopsis / Description</Text>
-            <TextInput
-              value={description}
-              onChangeText={setDescription}
-              placeholder="Optional synopsis or notes"
-              placeholderTextColor={MUTED}
-              multiline
-              numberOfLines={3}
-              textAlignVertical="top"
-              style={[styles.input, styles.textArea]}
-            />
-
-            <Text style={styles.label}>Status</Text>
-            <View style={styles.statusRow}>
-              {ISBN_STATUS_CHOICES.map((value) => {
-                const active = status === value;
-                return (
-                  <Pressable
-                    key={value}
-                    onPress={() => setStatus(value)}
-                    style={[
-                      styles.statusChip,
-                      active && styles.statusChipActive,
-                    ]}>
-                    <Text
-                      style={[
-                        styles.statusChipText,
-                        active && styles.statusChipTextActive,
-                      ]}>
-                      {STATUS_META[value].label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
+      {hasSaveActions ? (
+        <View
+          style={[
+            styles.footer,
+            { paddingBottom: Math.max(insets.bottom, 12) },
+          ]}>
+          {isBulkAction ? (
             <Pressable
-              onPress={() => void handleAdd()}
-              disabled={saving || !cleanedIsbn || inLibrary}
+              onPress={() => void handleAddAll()}
+              disabled={saving || addableIsbns.length === 0}
               style={({ pressed }) => [
                 styles.button,
                 styles.buttonPrimary,
                 (pressed || saving) && styles.buttonPressed,
-                (!cleanedIsbn || inLibrary) && styles.buttonDisabled,
+                addableIsbns.length === 0 && styles.buttonDisabled,
               ]}>
               {saving ? (
                 <ActivityIndicator color={CARD} />
               ) : (
-                <Text style={styles.buttonPrimaryText}>Add to library</Text>
+                <Text style={styles.buttonPrimaryText}>
+                  {addableIsbns.length > 0
+                    ? `Add all (${addableIsbns.length})`
+                    : 'Add all'}
+                </Text>
               )}
             </Pressable>
-          </>
-        )}
-      </ScrollView>
+          ) : manualOpen ? (
+            <View style={styles.footerStack}>
+              <Pressable
+                onPress={() => void handleSaveManual()}
+                disabled={
+                  !singleIsbn || !title.trim() || alreadyInLibrary || saving
+                }
+                style={({ pressed }) => [
+                  styles.button,
+                  styles.buttonPrimary,
+                  (pressed || saving) && styles.buttonPressed,
+                  (!singleIsbn || !title.trim() || alreadyInLibrary) &&
+                    styles.buttonDisabled,
+                ]}>
+                {saving ? (
+                  <ActivityIndicator color={CARD} />
+                ) : (
+                  <Text style={styles.buttonPrimaryText}>Save to library</Text>
+                )}
+              </Pressable>
+              {singleRow?.status === 'error' ? (
+                <Pressable
+                  onPress={() => void handleSaveIsbnOnly()}
+                  disabled={!singleIsbn || alreadyInLibrary || saving}
+                  style={({ pressed }) => [
+                    styles.button,
+                    styles.buttonGhost,
+                    pressed && styles.buttonPressed,
+                  ]}>
+                  <Text style={styles.buttonGhostText}>Save ISBN only</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : singleRow?.status === 'found' && !alreadyInLibrary ? (
+            <Pressable
+              onPress={() => void handleSavePreview()}
+              disabled={saving}
+              style={({ pressed }) => [
+                styles.button,
+                styles.buttonPrimary,
+                (pressed || saving) && styles.buttonPressed,
+              ]}>
+              {saving ? (
+                <ActivityIndicator color={CARD} />
+              ) : (
+                <Text style={styles.buttonPrimaryText}>Save to library</Text>
+              )}
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={() => void handleSaveIsbnOnly()}
+              disabled={saving}
+              style={({ pressed }) => [
+                styles.button,
+                styles.buttonSecondary,
+                (pressed || saving) && styles.buttonPressed,
+              ]}>
+              {saving ? (
+                <ActivityIndicator color={INK} />
+              ) : (
+                <Text style={styles.buttonSecondaryText}>Save ISBN only</Text>
+              )}
+            </Pressable>
+          )}
+        </View>
+      ) : null}
     </KeyboardAvoidingView>
+  );
+}
+
+function LookupResultRow({
+  row,
+  busy,
+  onAdd,
+  onOpen,
+}: {
+  row: LookupRow;
+  busy: boolean;
+  onAdd: () => void;
+  onOpen: () => void;
+}) {
+  const cover = row.book?.coverUrl ?? row.book?.Thumbnail;
+
+  return (
+    <View style={styles.batchRow}>
+      <View style={styles.batchCoverWrap}>
+        {row.status === 'pending' ? (
+          <ActivityIndicator size="small" color={ACCENT} />
+        ) : cover ? (
+          <Image
+            source={{ uri: cover }}
+            style={styles.batchCover}
+            resizeMode="cover"
+          />
+        ) : (
+          <Text style={styles.coverPlaceholderText}>ISBN</Text>
+        )}
+      </View>
+      <View style={styles.batchBody}>
+        <Text style={styles.batchTitle} numberOfLines={1}>
+          {row.book?.Title || row.isbn}
+        </Text>
+        {row.status === 'pending' ? (
+          <Text style={styles.smallMuted}>Looking up…</Text>
+        ) : row.status === 'inLibrary' || row.status === 'added' ? (
+          <Text style={styles.smallMuted}>
+            {row.status === 'added' ? 'Added' : 'Already in the library'}
+          </Text>
+        ) : row.status === 'error' ? (
+          <Text style={styles.error} numberOfLines={2}>
+            {row.error ?? 'Lookup failed.'}
+          </Text>
+        ) : (
+          <Text style={styles.smallMuted} numberOfLines={1}>
+            {row.book?.Author}
+          </Text>
+        )}
+      </View>
+      {row.status === 'found' ? (
+        <Pressable
+          onPress={onAdd}
+          disabled={busy}
+          style={({ pressed }) => [
+            styles.miniButton,
+            styles.buttonPrimary,
+            (pressed || busy) && styles.buttonPressed,
+          ]}>
+          <Text style={styles.miniButtonPrimaryText}>
+            {busy ? '…' : 'Add'}
+          </Text>
+        </Pressable>
+      ) : row.status === 'error' ? (
+        <Pressable
+          onPress={onAdd}
+          disabled={busy}
+          style={({ pressed }) => [
+            styles.miniButton,
+            styles.buttonSecondary,
+            (pressed || busy) && styles.buttonPressed,
+          ]}>
+          <Text style={styles.miniButtonSecondaryText}>
+            {busy ? '…' : 'Save'}
+          </Text>
+        </Pressable>
+      ) : row.status === 'inLibrary' || row.status === 'added' ? (
+        <Pressable onPress={onOpen} hitSlop={8}>
+          <Text style={styles.linkText}>Open</Text>
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 
@@ -1002,137 +1088,95 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: 20,
-    paddingTop: 8,
-    gap: 8,
-  },
-  modeBar: {
-    flexDirection: 'row',
-    backgroundColor: CARD,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 4,
-    gap: 4,
-    marginBottom: 4,
-  },
-  modeTab: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  modeTabActive: {
-    backgroundColor: ACCENT,
-  },
-  modeTabText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: INK,
-  },
-  modeTabTextActive: {
-    color: CARD,
-  },
-  searchRow: {
-    flexDirection: 'row',
-    gap: 8,
-    alignItems: 'center',
-  },
-  searchInput: {
-    flex: 1,
-  },
-  searchBtn: {
-    backgroundColor: ACCENT,
-    borderRadius: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  searchBtnText: {
-    color: CARD,
-    fontSize: 15,
-    fontWeight: '600',
+    paddingTop: 12,
+    gap: 14,
   },
   lead: {
     fontSize: 15,
     color: MUTED,
     lineHeight: 22,
-    marginBottom: 4,
+  },
+  scanCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    backgroundColor: ACCENT,
+    borderRadius: 14,
+    paddingVertical: 16,
+    paddingHorizontal: 18,
+  },
+  scanCtaText: {
+    color: CARD,
+    fontSize: 17,
+    fontWeight: '700',
+  },
+  fieldBlock: {
+    gap: 8,
+  },
+  fieldHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   label: {
     fontSize: 13,
     fontWeight: '600',
     color: MUTED,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginTop: 8,
+    letterSpacing: 0.2,
   },
   input: {
     backgroundColor: CARD,
     borderWidth: 1,
     borderColor: BORDER,
-    borderRadius: 10,
+    borderRadius: 12,
     paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
+    paddingVertical: 14,
+    fontSize: 17,
     color: INK,
   },
-  textArea: {
-    minHeight: 88,
+  bulkInput: {
+    minHeight: 120,
+    lineHeight: 24,
   },
-  rowActions: {
+  lookingUpRow: {
     flexDirection: 'row',
-    gap: 8,
-    marginTop: 8,
-  },
-  rowButton: {
-    flex: 1,
-    marginTop: 0,
-  },
-  button: {
-    borderRadius: 10,
-    paddingVertical: 14,
     alignItems: 'center',
-    marginTop: 8,
+    gap: 8,
   },
-  buttonPrimary: {
-    backgroundColor: ACCENT,
+  linkText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: ACCENT,
   },
-  buttonSecondary: {
+  hint: {
+    fontSize: 14,
+    color: MUTED,
+  },
+  error: {
+    fontSize: 14,
+    color: '#8B4513',
+  },
+  smallMuted: {
+    fontSize: 12,
+    color: MUTED,
+  },
+  previewCard: {
     backgroundColor: CARD,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: BORDER,
+    padding: 14,
+    gap: 12,
   },
-  buttonPrimaryText: {
-    color: CARD,
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  buttonSecondaryText: {
-    color: INK,
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  buttonPressed: {
-    opacity: 0.85,
-  },
-  buttonDisabled: {
-    opacity: 0.45,
-  },
-  resultCard: {
+  previewTop: {
     flexDirection: 'row',
     gap: 12,
-    backgroundColor: CARD,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 12,
-    marginTop: 6,
   },
-  resultCover: {
-    width: 64,
-    height: 96,
-    borderRadius: 6,
+  previewCover: {
+    width: 72,
+    height: 108,
+    borderRadius: 8,
     backgroundColor: PAPER,
   },
   coverPlaceholder: {
@@ -1145,167 +1189,27 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: MUTED,
   },
-  resultBody: {
+  previewMeta: {
     flex: 1,
     gap: 4,
+    justifyContent: 'center',
   },
-  resultTitle: {
-    fontSize: 16,
+  previewTitle: {
+    fontSize: 18,
     fontWeight: '700',
     color: INK,
   },
-  resultAuthor: {
-    fontSize: 13,
-    color: MUTED,
-  },
-  resultDesc: {
-    fontSize: 13,
-    color: INK,
-    lineHeight: 18,
-    marginTop: 2,
-  },
-  badgeRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 2,
-  },
-  metaBadge: {
-    backgroundColor: PAPER,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-  },
-  metaBadgeText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: INK,
-  },
-  warnBadge: {
-    backgroundColor: '#FFF3E0',
-    borderWidth: 1,
-    borderColor: '#E0B070',
-    borderRadius: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-  },
-  warnBadgeText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#8B4513',
-  },
-  inLibBadge: {
-    backgroundColor: ACCENT,
-    borderRadius: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-  },
-  inLibBadgeText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: CARD,
-  },
-  reviewCard: {
-    backgroundColor: CARD,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 16,
-    gap: 6,
-    marginTop: 4,
-  },
-  reviewHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  reviewTop: {
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: 4,
-  },
-  reviewCover: {
-    width: 78,
-    height: 116,
-    borderRadius: 8,
-    backgroundColor: PAPER,
-  },
-  reviewMeta: {
-    flex: 1,
-    gap: 4,
-  },
-  enrichRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 4,
-  },
-  linkText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: ACCENT,
-  },
-  noticeBanner: {
-    backgroundColor: PAPER,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 12,
-    gap: 6,
-    marginVertical: 4,
-  },
-  noticeText: {
-    fontSize: 13,
-    color: INK,
-    lineHeight: 18,
-  },
-  foundCard: {
-    backgroundColor: CARD,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 16,
-    marginTop: 8,
-  },
-  foundLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: MUTED,
-    textTransform: 'uppercase',
-    marginBottom: 4,
-  },
-  foundTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: INK,
-    marginBottom: 2,
-  },
-  foundAuthor: {
-    fontSize: 15,
-    color: MUTED,
-  },
-  smallMuted: {
-    fontSize: 12,
-    color: MUTED,
-  },
-  error: {
-    fontSize: 14,
-    color: '#8B4513',
-    marginTop: 4,
-  },
-  hint: {
+  previewAuthor: {
     fontSize: 14,
     color: MUTED,
-    fontStyle: 'italic',
+  },
+  manualBlock: {
+    gap: 8,
   },
   statusRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginTop: 4,
-    marginBottom: 8,
   },
   statusChip: {
     paddingHorizontal: 12,
@@ -1326,5 +1230,130 @@ const styles = StyleSheet.create({
   },
   statusChipTextActive: {
     color: CARD,
+  },
+  batchList: {
+    gap: 8,
+  },
+  batchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: CARD,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: BORDER,
+    padding: 10,
+  },
+  batchCoverWrap: {
+    width: 40,
+    height: 60,
+    borderRadius: 6,
+    backgroundColor: PAPER,
+    borderWidth: 1,
+    borderColor: BORDER,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  batchCover: {
+    width: '100%',
+    height: '100%',
+  },
+  batchBody: {
+    flex: 1,
+    gap: 2,
+  },
+  batchTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: INK,
+  },
+  miniButton: {
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  miniButtonPrimaryText: {
+    color: CARD,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  miniButtonSecondaryText: {
+    color: INK,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  discoveryLink: {
+    marginTop: 4,
+    marginBottom: 8,
+  },
+  footer: {
+    borderTopWidth: 1,
+    borderTopColor: BORDER,
+    backgroundColor: PAPER,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+  },
+  footerStack: {
+    gap: 8,
+  },
+  button: {
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  buttonPrimary: {
+    backgroundColor: ACCENT,
+  },
+  buttonSecondary: {
+    backgroundColor: CARD,
+    borderWidth: 1,
+    borderColor: BORDER,
+  },
+  buttonGhost: {
+    backgroundColor: 'transparent',
+  },
+  buttonPrimaryText: {
+    color: CARD,
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  buttonSecondaryText: {
+    color: INK,
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  buttonGhostText: {
+    color: MUTED,
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  buttonPressed: {
+    opacity: 0.88,
+  },
+  buttonDisabled: {
+    opacity: 0.45,
+  },
+  successBlock: {
+    paddingHorizontal: 20,
+    paddingTop: 28,
+    gap: 8,
+  },
+  successEyebrow: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: MUTED,
+  },
+  successTitle: {
+    fontSize: 28,
+    fontWeight: '700',
+    color: INK,
+    letterSpacing: -0.4,
+    lineHeight: 34,
+  },
+  successActions: {
+    paddingHorizontal: 20,
+    paddingTop: 24,
+    gap: 10,
   },
 });

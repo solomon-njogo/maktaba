@@ -7,13 +7,15 @@ import {
 } from 'expo-camera';
 
 import { ACCENT, BORDER, CARD, INK, MUTED, PAPER } from '@/constants/MaktabaPalette';
+import { isbnFromBarcode } from '@/lib/isbn';
 
 type Props = {
   onScan: (isbn: string) => void;
   onClose: () => void;
+  onInvalid?: () => void;
 };
 
-export function IsbnBarcodeScanner({ onScan, onClose }: Props) {
+export function IsbnBarcodeScanner({ onScan, onClose, onInvalid }: Props) {
   const [permission, requestPermission] = useCameraPermissions();
   const locked = useRef(false);
 
@@ -25,17 +27,20 @@ export function IsbnBarcodeScanner({ onScan, onClose }: Props) {
 
   function handleBarcode(result: BarcodeScanningResult) {
     if (locked.current) return;
-    const raw = result.data?.trim();
-    if (!raw) return;
+    const isbn = isbnFromBarcode(result.data?.trim() ?? '');
+    if (!isbn) {
+      onInvalid?.();
+      return;
+    }
     locked.current = true;
-    onScan(raw);
+    onScan(isbn);
   }
 
   if (Platform.OS === 'web') {
     return (
       <View style={styles.fallback}>
         <Text style={styles.fallbackText}>
-          Camera scan is available on iOS and Android. Paste an ISBN on web.
+          Camera scan is available on iOS and Android. Paste an ISBN instead.
         </Text>
         <Pressable onPress={onClose} style={styles.closeBtn}>
           <Text style={styles.closeText}>Close</Text>
@@ -58,11 +63,15 @@ export function IsbnBarcodeScanner({ onScan, onClose }: Props) {
         <Text style={styles.fallbackText}>
           Camera access is needed to scan ISBNs.
         </Text>
-        <Pressable onPress={() => void requestPermission()} style={styles.closeBtn}>
+        <Pressable
+          onPress={() => void requestPermission()}
+          style={styles.closeBtn}>
           <Text style={styles.closeText}>Allow camera</Text>
         </Pressable>
-        <Pressable onPress={onClose} style={[styles.closeBtn, styles.secondary]}>
-          <Text style={styles.closeText}>Cancel</Text>
+        <Pressable
+          onPress={onClose}
+          style={[styles.closeBtn, styles.secondary]}>
+          <Text style={[styles.closeText, styles.secondaryText]}>Cancel</Text>
         </Pressable>
       </View>
     );
@@ -104,7 +113,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: BORDER,
     backgroundColor: '#000',
-    marginBottom: 16,
+    marginBottom: 8,
   },
   overlay: {
     position: 'absolute',
@@ -128,7 +137,7 @@ const styles = StyleSheet.create({
     borderColor: BORDER,
     padding: 16,
     gap: 12,
-    marginBottom: 16,
+    marginBottom: 8,
   },
   fallbackText: {
     color: MUTED,
@@ -148,8 +157,11 @@ const styles = StyleSheet.create({
     borderColor: BORDER,
   },
   closeText: {
-    color: INK,
+    color: CARD,
     fontWeight: '600',
     fontSize: 15,
+  },
+  secondaryText: {
+    color: INK,
   },
 });

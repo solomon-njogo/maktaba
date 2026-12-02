@@ -41,8 +41,16 @@ export interface OpenLibraryResponse {
 
 export interface GoogleBooksVolumeInfo {
   title?: string;
+  subtitle?: string;
   authors?: string[];
   categories?: string[];
+  description?: string;
+  publisher?: string;
+  publishedDate?: string;
+  industryIdentifiers?: Array<{
+    type: string;
+    identifier: string;
+  }>;
   imageLinks?: {
     extraLarge?: string;
     large?: string;
@@ -56,6 +64,7 @@ export interface GoogleBooksVolumeInfo {
 export interface GoogleBooksResponse {
   totalItems?: number;
   items?: Array<{
+    id?: string;
     volumeInfo?: GoogleBooksVolumeInfo;
   }>;
 }
@@ -92,4 +101,38 @@ export interface BookUpdatePayload {
   BorrowedUntil?: string;
 }
 
-export type BookCreatePayload = BookUpdatePayload
+export type BookCreatePayload = BookUpdatePayload;
+
+export type CatalogProviderId =
+  | "google-books"
+  | "open-library"
+  | "hardcover"
+  | "isbndb"
+  | "big-book";
+
+export type MissingCatalogField = "description" | "cover" | "isbn";
+
+export interface CatalogSearchCandidate {
+  id: string;
+  title: string;
+  authors: string[];
+  author: string;
+  isbn13?: string;
+  isbn10?: string;
+  isbn?: string;
+  description?: string;
+  rawGenres: string[];
+  genre?: string;
+  coverUrl?: string;
+  publishYear?: string;
+  publisher?: string;
+  sources: CatalogProviderId[];
+  openLibraryWorkKey?: string;
+  missingFields: MissingCatalogField[];
+}
+
+export interface CatalogSearchResponse {
+  query: string;
+  results: CatalogSearchCandidate[];
+  providersUsed: CatalogProviderId[];
+}
