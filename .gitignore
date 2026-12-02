@@ -17,6 +17,11 @@ out/
 build/
 *.tsbuildinfo
 
+# Expo
+.expo/
+apps/maktaba/dist/
+apps/maktaba/.expo/
+
 # Vercel Configuration & Local Cache
 .vercel/
 
