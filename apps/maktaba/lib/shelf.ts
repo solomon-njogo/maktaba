@@ -2,8 +2,8 @@ import type { LocalBook } from "@/lib/offline/types"
 
 export const destinations = [
   { href: "/", label: "Home" },
-  { href: "/add", label: "Add" },
   { href: "/library", label: "Library" },
+  { href: "/discovery", label: "Discovery" },
 ] as const
 
 /** Shelf segments under Library. Paths are already routed and precached. */
@@ -30,6 +30,7 @@ export type Screen =
   | "home"
   | "add"
   | "library"
+  | "discovery"
   | "book"
   | "design-system"
   | "pending"
@@ -55,6 +56,7 @@ export function screenForPath(pathname: string): Screen {
   const path = normalizePath(pathname)
   if (path === "/" || path === "/~offline") return "home"
   if (path === "/add") return "add"
+  if (path === "/discovery") return "discovery"
   if (LIBRARY_PATHS.has(path)) return "library"
   if (path === "/design-system" || path.startsWith("/design-system/")) {
     return "design-system"
@@ -179,4 +181,70 @@ export function pickReadingCard(books: LocalBook[]) {
     return a.Title.localeCompare(b.Title, undefined, { sensitivity: "base" })
   })
   return reading[0] ?? null
+}
+
+export function booksWithStatus(books: LocalBook[], status: string) {
+  return books.filter((book) => !book.deleted && book.Status === status)
+}
+
+export function coverSources(books: LocalBook[]) {
+  return books.map((book) => ({
+    uri: book.coverUrl ?? book.Thumbnail ?? null,
+    key: book.ISBN ?? book.id ?? book.Title,
+  }))
+}
+
+export type GenreGroup = {
+  name: string
+  books: LocalBook[]
+}
+
+/** Group non–To-Buy books by Genre; untitled genres omitted. */
+export function groupBooksByGenre(books: LocalBook[]): GenreGroup[] {
+  const map = new Map<string, LocalBook[]>()
+
+  for (const book of books) {
+    if (book.deleted) continue
+    if (book.Status === "To-Buy") continue
+    const genre = book.Genre?.trim()
+    if (!genre) continue
+    const list = map.get(genre) ?? []
+    list.push(book)
+    map.set(genre, list)
+  }
+
+  return [...map.entries()]
+    .map(([name, group]) => ({ name, books: group }))
+    .sort((a, b) => {
+      if (b.books.length !== a.books.length) {
+        return b.books.length - a.books.length
+      }
+      return a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+    })
+}
+
+export function bookMatchesQuery(book: LocalBook, query: string) {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (terms.length === 0) return true
+
+  const haystack = [
+    book.Title,
+    book.Author,
+    book.ISBN,
+    book.Genre,
+    book.BorrowedBy,
+    book.Status,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase()
+
+  return terms.every((term) => haystack.includes(term))
+}
+
+/** Top genres in the user's library (for discovery seeds). */
+export function topLibraryGenres(books: LocalBook[], limit = 3): string[] {
+  return groupBooksByGenre(books)
+    .slice(0, limit)
+    .map((group) => group.name)
 }
