@@ -10,6 +10,7 @@ web_modules/
 .env.test.local
 .env.production.local
 *.env
+infra/xprem/.env.xprem
 
 # TypeScript Output
 dist/
@@ -34,3 +35,4 @@ pnpm-debug.log*
 # Operating System Files
 .DS_Store
 Thumbs.db
+.neon

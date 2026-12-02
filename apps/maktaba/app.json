@@ -3,6 +3,7 @@
     "name": "Maktaba",
     "slug": "maktaba",
     "version": "1.0.0",
+    "runtimeVersion": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "maktaba",
@@ -24,6 +25,22 @@
       "bundler": "metro",
       "output": "server",
       "favicon": "./assets/images/favicon.png"
+    },
+    "updates": {
+      "enabled": true,
+      "url": "https://maktaba-xprem.onrender.com/manifest",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "codeSigningCertificate": "./certs/certificate.pem",
+      "codeSigningMetadata": {
+        "keyid": "main",
+        "alg": "rsa-v1_5-sha256"
+      },
+      "requestHeaders": {
+        "expo-channel-name": "production",
+        "expo-app-id": "7180155e-5eff-495b-9461-64d616ae431d",
+        "xprem-branch": ""
+      }
     },
     "plugins": [
       "expo-router",
