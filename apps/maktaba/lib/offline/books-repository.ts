@@ -1,6 +1,6 @@
 import type { BookUpdatePayload, FormattedBookResponse } from "@/types/books";
 import { ApiError } from "@/lib/api/books";
-import { cleanIsbnString } from "@/lib/isbn";
+import { cleanIsbnString, isCompleteIsbn } from "@/lib/isbn";
 
 import {
   clearOutbox,
@@ -56,9 +56,21 @@ export async function listLocalBooks(filters?: {
 function applyPatch(book: LocalBook, patch: BookUpdatePayload): LocalBook {
   const next: LocalBook = { ...book, pending: true, inLibrary: true };
 
+  if (patch.ISBN !== undefined) {
+    const cleaned = cleanIsbnString(patch.ISBN);
+    if (cleaned) next.ISBN = cleaned;
+  }
   if (patch.Title !== undefined) next.Title = patch.Title.trim();
   if (patch.Author !== undefined) next.Author = patch.Author.trim();
   if (patch.Genre !== undefined) next.Genre = patch.Genre.trim() || undefined;
+  if (patch.Description !== undefined) {
+    next.Description = patch.Description.trim() || undefined;
+  }
+  if (patch.Thumbnail !== undefined) {
+    const thumb = patch.Thumbnail.trim() || undefined;
+    next.Thumbnail = thumb;
+    if (thumb) next.coverUrl = thumb;
+  }
   if (patch.Status !== undefined) next.Status = patch.Status;
   if (patch.StartDate !== undefined) next.StartDate = patch.StartDate || undefined;
   if (patch.EndDate !== undefined) next.EndDate = patch.EndDate || undefined;
@@ -110,6 +122,10 @@ function buildUpsertedBook(
       Author:
         recoveredTitle && !previous.Author ? book.Author : previous.Author,
       Genre: recoveredTitle && !previous.Genre ? book.Genre : previous.Genre,
+      Description:
+        recoveredTitle && !previous.Description
+          ? book.Description
+          : previous.Description,
       Thumbnail: book.Thumbnail ?? previous.Thumbnail,
       coverUrl: book.coverUrl ?? book.Thumbnail ?? previous.coverUrl,
       pending: true,
@@ -172,8 +188,10 @@ export async function createLocalBook(
         extras?.Borrowed === "Yes" ? extras?.BorrowedUntil : undefined,
       DateAdded: existing?.DateAdded ?? today(),
       Genre: extras?.Genre?.trim() || existing?.Genre,
-      Thumbnail: existing?.Thumbnail,
-      coverUrl: existing?.coverUrl ?? existing?.Thumbnail,
+      Description: extras?.Description?.trim() || existing?.Description,
+      Thumbnail: extras?.Thumbnail?.trim() || existing?.Thumbnail,
+      coverUrl:
+        extras?.Thumbnail?.trim() || existing?.coverUrl || existing?.Thumbnail,
       inLibrary: true,
       pending: true,
       deleted: false,
@@ -206,26 +224,72 @@ export async function updateLocalBook(
     throw new ApiError(400, "Title is required.");
   }
 
+  let nextIsbn = isbn;
+  if (patch.ISBN !== undefined) {
+    const cleanedNext = cleanIsbnString(patch.ISBN);
+    if (!cleanedNext || !isCompleteIsbn(cleanedNext)) {
+      throw new ApiError(400, "A valid ISBN-10 or ISBN-13 is required.");
+    }
+    nextIsbn = cleanedNext;
+  }
+  const rekeying = nextIsbn !== isbn;
+
   const nextBook = await commitBookAndOutbox(async (tx) => {
     const existing = await tx.books.get(isbn);
     if (!existing || existing.deleted) {
       throw new ApiError(404, `Book with ISBN ${isbn} is not in the library.`);
     }
 
-    const next = applyPatch(existing, patch);
+    if (rekeying) {
+      const conflict = await tx.books.get(nextIsbn);
+      if (conflict && !conflict.deleted) {
+        throw new ApiError(
+          409,
+          `Book with ISBN ${nextIsbn} is already in the library.`
+        );
+      }
+    }
+
+    const next = applyPatch(existing, {
+      ...patch,
+      ...(rekeying ? { ISBN: nextIsbn } : {}),
+    });
     const allOps = await tx.outbox.getAll();
-    const sameIsbn = allOps.filter((op) => op.isbn === isbn);
+    const sameIsbn = allOps.filter(
+      (op) => op.isbn === isbn || (rekeying && op.payload?.ISBN === isbn)
+    );
     const last = sameIsbn[sameIsbn.length - 1];
     const now = Date.now();
 
+    if (rekeying) {
+      await tx.books.delete(isbn);
+    }
     await tx.books.put(next);
-    if (last && (last.type === "create" || last.type === "update")) {
+
+    if (last && last.type === "create") {
+      const merged = mergePayloads(last.payload, patch);
+      if (merged && rekeying) {
+        delete merged.ISBN;
+      }
       await tx.outbox.delete(last.id);
       await tx.outbox.put({
         id: newOpId(),
-        type: last.type,
-        isbn,
-        payload: mergePayloads(last.payload, patch),
+        type: "create",
+        isbn: nextIsbn,
+        payload: merged,
+        createdAt: last.createdAt,
+        queuedAt: now,
+      });
+    } else if (last && last.type === "update") {
+      await tx.outbox.delete(last.id);
+      await tx.outbox.put({
+        id: newOpId(),
+        type: "update",
+        isbn: last.isbn,
+        payload: mergePayloads(last.payload, {
+          ...patch,
+          ...(rekeying ? { ISBN: nextIsbn } : {}),
+        }),
         createdAt: last.createdAt,
         queuedAt: now,
       });
@@ -234,7 +298,10 @@ export async function updateLocalBook(
         id: newOpId(),
         type: "update",
         isbn,
-        payload: patch,
+        payload: {
+          ...patch,
+          ...(rekeying ? { ISBN: nextIsbn } : {}),
+        },
         createdAt: tx.nextCreatedAt(allOps),
         queuedAt: now,
       });
@@ -306,7 +373,13 @@ export async function replaceRemoteCatalog(
 ): Promise<void> {
   await commitBookAndOutbox(async (tx) => {
     const allOps = await tx.outbox.getAll();
-    const pending = new Set(allOps.map((op) => op.isbn));
+    const pending = new Set<string>();
+    for (const op of allOps) {
+      pending.add(op.isbn);
+      if (op.payload?.ISBN) {
+        pending.add(cleanIsbnString(op.payload.ISBN));
+      }
+    }
     if (alsoPending) {
       for (const isbn of alsoPending) pending.add(isbn);
     }
@@ -370,6 +443,9 @@ export async function commitSyncedBookOp(
     );
     const isbn = book.ISBN ? cleanIsbnString(book.ISBN) : opIsbn;
     if (isbn) {
+      if (isbn !== opIsbn) {
+        await tx.books.delete(opIsbn);
+      }
       const previous = await tx.books.get(isbn);
       await tx.books.put(buildUpsertedBook(previous, book, isbn, otherOps));
     }

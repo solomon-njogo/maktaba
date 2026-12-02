@@ -24,6 +24,8 @@ export async function POST(request: Request) {
       Title: body?.Title,
       Author: body?.Author,
       Genre: body?.Genre,
+      Description: body?.Description,
+      Thumbnail: body?.Thumbnail,
       Status: body?.Status,
       StartDate: body?.StartDate,
       EndDate: body?.EndDate,

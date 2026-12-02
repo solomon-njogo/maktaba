@@ -2,6 +2,8 @@ import type {
   BookCreatePayload,
   BookStatus,
   BookUpdatePayload,
+  CatalogSearchCandidate,
+  CatalogSearchResponse,
   FormattedBookResponse,
 } from "@/types/books";
 
@@ -185,6 +187,36 @@ export function listBooks(filters: ListBooksFilters = {}) {
 export function lookupBook(isbn: string) {
   return request<FormattedBookResponse>(
     `/api/books/lookup/${encodeURIComponent(isbn)}`
+  );
+}
+
+export function searchCatalog(
+  query: string,
+  limit = 12,
+  signal?: AbortSignal
+) {
+  const params = new URLSearchParams({
+    q: query,
+    limit: String(limit),
+  });
+  return request<CatalogSearchResponse>(
+    `/api/books/search?${params.toString()}`,
+    signal ? { signal } : undefined
+  );
+}
+
+export function enrichCatalogCandidate(
+  candidate: CatalogSearchCandidate,
+  signal?: AbortSignal
+) {
+  return request<CatalogSearchCandidate>(
+    "/api/books/enrich",
+    {
+      method: "POST",
+      body: JSON.stringify(candidate),
+      ...(signal ? { signal } : {}),
+    },
+    CATALOG_BUDGET_MS
   );
 }
 

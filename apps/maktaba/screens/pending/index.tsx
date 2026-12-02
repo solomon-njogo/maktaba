@@ -35,9 +35,12 @@ const OP_LABEL: Record<OutboxOpType, string> = {
 };
 
 const FIELD_LABEL: Record<keyof BookCreatePayload, string> = {
+  ISBN: 'ISBN',
   Title: 'Title',
   Author: 'Author',
   Genre: 'Genre',
+  Description: 'Synopsis',
+  Thumbnail: 'Cover',
   Status: 'Status',
   StartDate: 'Started',
   EndDate: 'Finished',
