@@ -547,8 +547,8 @@ export default function AddScreen() {
         {mode === 'search' ? (
           <>
             <Text style={styles.lead}>
-              Search by title, author, or topic across global catalogs to decide
-              what to add to To-Buy.
+              Search by ISBN, title, author, or topic across global catalogs to
+              decide what to add to To-Buy.
             </Text>
 
             <View style={styles.searchRow}>
@@ -556,7 +556,7 @@ export default function AddScreen() {
                 value={searchQuery}
                 onChangeText={setSearchQuery}
                 onSubmitEditing={() => void handleSearch()}
-                placeholder="e.g. Dune, Frank Herbert…"
+                placeholder="e.g. Dune, Frank Herbert, or ISBN…"
                 placeholderTextColor={MUTED}
                 returnKeyType="search"
                 style={[styles.input, styles.searchInput]}

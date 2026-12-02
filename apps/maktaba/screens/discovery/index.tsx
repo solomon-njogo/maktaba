@@ -52,7 +52,7 @@ export default function DiscoveryScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { books } = useLibrary();
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(true);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -215,7 +215,7 @@ export default function DiscoveryScreen() {
           title="Discovery"
           searchOpen={searchOpen}
           searchQuery={query}
-          searchPlaceholder="Search the catalog…"
+          searchPlaceholder="Search by ISBN, title, or author…"
           onToggleSearch={toggleSearch}
           onChangeQuery={setQuery}
           onSubmitSearch={() => void runSearch(query)}
@@ -349,12 +349,17 @@ function CatalogRow({
   onAdd: () => void;
   onPress: () => void;
 }) {
+  const isbn = candidate.isbn13 || candidate.isbn || candidate.isbn10;
+  const subtitle = [isbn ? `ISBN ${isbn}` : null, candidate.genre]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
     <BookRow
       title={candidate.title}
       author={candidate.author || candidate.authors?.join(', ')}
       coverUrl={candidate.coverUrl}
-      subtitle={candidate.genre}
+      subtitle={subtitle || undefined}
       onPress={onPress}
       trailing={
         <Pressable

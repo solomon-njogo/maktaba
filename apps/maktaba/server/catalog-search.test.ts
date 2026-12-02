@@ -2,11 +2,27 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  catalogIsbnFromQuery,
   mergeProviderCandidates,
   searchGlobalCatalog,
   type CatalogProviderAdapter,
   type ProviderCandidate,
 } from "./catalog-search";
+
+describe("catalogIsbnFromQuery", () => {
+  it("accepts complete ISBN-13 and ISBN-10, including hyphenated input", () => {
+    assert.equal(catalogIsbnFromQuery("9780441172719"), "9780441172719");
+    assert.equal(catalogIsbnFromQuery("978-0-441-17271-9"), "9780441172719");
+    assert.equal(catalogIsbnFromQuery("0441172717"), "0441172717");
+  });
+
+  it("returns null for titles, authors, and partial ISBN-like input", () => {
+    assert.equal(catalogIsbnFromQuery("Dune"), null);
+    assert.equal(catalogIsbnFromQuery("Frank Herbert"), null);
+    assert.equal(catalogIsbnFromQuery("978044"), null);
+    assert.equal(catalogIsbnFromQuery(""), null);
+  });
+});
 
 describe("mergeProviderCandidates", () => {
   it("merges records across providers by normalized ISBN-13 and applies field priority", () => {
@@ -133,5 +149,32 @@ describe("searchGlobalCatalog", () => {
     assert.deepEqual(response.providersUsed, ["google-books"]);
     assert.equal(response.results.length, 1);
     assert.equal(response.results[0].genre, "Fantasy");
+  });
+
+  it("normalizes hyphenated ISBN queries before calling adapters", async () => {
+    const seen: string[] = [];
+    const adapters: CatalogProviderAdapter[] = [
+      {
+        id: "google-books",
+        alwaysOn: true,
+        isEnabled: () => true,
+        search: async (query) => {
+          seen.push(query);
+          return [
+            {
+              source: "google-books",
+              title: "Dune",
+              authors: ["Frank Herbert"],
+              isbn13: "9780441172719",
+              rawGenres: ["Fiction / Science Fiction"],
+            },
+          ];
+        },
+      },
+    ];
+
+    const response = await searchGlobalCatalog("978-0-441-17271-9", 5, adapters);
+    assert.deepEqual(seen, ["9780441172719"]);
+    assert.equal(response.results[0]?.isbn13, "9780441172719");
   });
 });

@@ -78,6 +78,12 @@ function toHttpsUrl(value: string): string {
   return value.replace(/^http:\/\//i, "https://");
 }
 
+/** Detect a complete ISBN-10/13 in free-text catalog search input. */
+export function catalogIsbnFromQuery(raw: string): string | null {
+  const cleaned = cleanIsbnString(raw.trim());
+  return isCompleteIsbn(cleaned) ? cleaned : null;
+}
+
 function cleanDescription(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
   const text = raw
@@ -187,8 +193,9 @@ export const googleBooksAdapter: CatalogProviderAdapter = {
   alwaysOn: true,
   isEnabled: () => true,
   async search(query: string, limit: number): Promise<ProviderCandidate[]> {
+    const isbn = catalogIsbnFromQuery(query);
     const params = new URLSearchParams({
-      q: query,
+      q: isbn ? `isbn:${isbn}` : query,
       maxResults: String(Math.min(limit, 20)),
       printType: "books",
     });
@@ -247,12 +254,17 @@ export const openLibraryAdapter: CatalogProviderAdapter = {
   alwaysOn: true,
   isEnabled: () => true,
   async search(query: string, limit: number): Promise<ProviderCandidate[]> {
+    const isbn = catalogIsbnFromQuery(query);
     const params = new URLSearchParams({
-      q: query,
       limit: String(Math.min(limit, 20)),
       fields:
         "key,title,author_name,isbn,cover_i,subject,first_publish_year,publisher",
     });
+    if (isbn) {
+      params.set("isbn", isbn);
+    } else {
+      params.set("q", query);
+    }
     const url = `https://openlibrary.org/search.json?${params.toString()}`;
     const data = (await fetchJsonSafe(
       url,
@@ -296,13 +308,14 @@ export const hardcoverAdapter: CatalogProviderAdapter = {
   async search(query: string, limit: number): Promise<ProviderCandidate[]> {
     const token = process.env.HARDCOVER_API_KEY?.trim();
     if (!token) return [];
+    const isbn = catalogIsbnFromQuery(query);
     const gql = {
       query: `query SearchBooks($q: String!, $perPage: Int!) {
         search(query: $q, query_type: "Book", per_page: $perPage, page: 1) {
           results
         }
       }`,
-      variables: { q: query, perPage: Math.min(limit, 12) },
+      variables: { q: isbn ?? query, perPage: Math.min(limit, 12) },
     };
     const data = (await fetchJsonSafe(
       "https://api.hardcover.app/v1/graphql",
@@ -367,7 +380,9 @@ export const isbnDbAdapter: CatalogProviderAdapter = {
   async search(query: string, limit: number): Promise<ProviderCandidate[]> {
     const apiKey = process.env.ISBNDB_API_KEY?.trim();
     if (!apiKey) return [];
-    const url = `https://api2.isbndb.com/books/${encodeURIComponent(query)}?pageSize=${Math.min(limit, 15)}`;
+    const isbn = catalogIsbnFromQuery(query);
+    const term = isbn ?? query.trim();
+    const url = `https://api2.isbndb.com/books/${encodeURIComponent(term)}?pageSize=${Math.min(limit, 15)}`;
     const data = (await fetchJsonSafe(url, "ISBNdb", {
       headers: { Authorization: apiKey },
     })) as {
@@ -417,8 +432,9 @@ export const bigBookAdapter: CatalogProviderAdapter = {
   async search(query: string, limit: number): Promise<ProviderCandidate[]> {
     const apiKey = process.env.BIG_BOOK_API_KEY?.trim();
     if (!apiKey) return [];
+    const isbn = catalogIsbnFromQuery(query);
     const params = new URLSearchParams({
-      query,
+      query: isbn ?? query,
       number: String(Math.min(limit, 12)),
     });
     const url = `https://api.bigbookapi.com/search-books?${params.toString()}`;
@@ -641,6 +657,9 @@ export async function searchGlobalCatalog(
     throw new HttpError(400, "Enter at least 2 characters to search.");
   }
 
+  const isbn = catalogIsbnFromQuery(query);
+  const providerQuery = isbn ?? query;
+
   const limit = Math.min(
     Math.max(rawLimit && Number.isFinite(rawLimit) ? Math.floor(rawLimit) : DEFAULT_LIMIT, 1),
     MAX_LIMIT
@@ -648,7 +667,7 @@ export async function searchGlobalCatalog(
 
   const activeAdapters = adapters.filter((adapter) => adapter.isEnabled());
   const settled = await Promise.allSettled(
-    activeAdapters.map((adapter) => adapter.search(query, limit))
+    activeAdapters.map((adapter) => adapter.search(providerQuery, limit))
   );
 
   const allCandidates: ProviderCandidate[] = [];
