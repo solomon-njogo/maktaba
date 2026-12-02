@@ -1,0 +1,182 @@
+import type { LocalBook } from "@/lib/offline/types"
+
+export const destinations = [
+  { href: "/", label: "Home" },
+  { href: "/add", label: "Add" },
+  { href: "/library", label: "Library" },
+] as const
+
+/** Shelf segments under Library. Paths are already routed and precached. */
+export const libraryShelves = [
+  { href: "/library", label: "All" },
+  { href: "/reading", label: "Reading" },
+  { href: "/tbr", label: "TBR" },
+  { href: "/done", label: "Done" },
+  { href: "/to-buy", label: "To-Buy" },
+  { href: "/borrowed", label: "Borrowed" },
+] as const
+
+export type LibraryShelfHref = (typeof libraryShelves)[number]["href"]
+
+/** Home summary tiles → shelf routes. */
+export const countDestinations = [
+  { key: "shelf", label: "Shelf", href: "/library" },
+  { key: "borrowed", label: "Borrowed", href: "/borrowed" },
+  { key: "tbr", label: "TBR", href: "/tbr" },
+  { key: "toBuy", label: "To-Buy", href: "/to-buy" },
+] as const
+
+export type Screen =
+  | "home"
+  | "add"
+  | "library"
+  | "book"
+  | "design-system"
+  | "pending"
+  | "not-found"
+
+const LIBRARY_PATHS = new Set([
+  "/library",
+  "/tbr",
+  "/reading",
+  "/done",
+  "/to-buy",
+  "/borrowed",
+])
+
+function normalizePath(pathname: string) {
+  const withoutHash = pathname.split("#")[0] ?? "/"
+  const path = withoutHash.split("?")[0] ?? "/"
+  if (path.length > 1 && path.endsWith("/")) return path.slice(0, -1)
+  return path
+}
+
+export function screenForPath(pathname: string): Screen {
+  const path = normalizePath(pathname)
+  if (path === "/" || path === "/~offline") return "home"
+  if (path === "/add") return "add"
+  if (LIBRARY_PATHS.has(path)) return "library"
+  if (path === "/design-system" || path.startsWith("/design-system/")) {
+    return "design-system"
+  }
+  if (path === "/pending") return "pending"
+  if (/^\/books\/[^/]+$/.test(path)) return "book"
+  return "not-found"
+}
+
+export function libraryShelfForPath(pathname: string): LibraryShelfHref {
+  const path = normalizePath(pathname)
+  if (LIBRARY_PATHS.has(path) && path !== "/library") {
+    return path as LibraryShelfHref
+  }
+  return "/library"
+}
+
+export function showsPhoneBar(pathname: string) {
+  if (!normalizePath(pathname)) return false
+  return screenForPath(pathname) !== "book"
+}
+
+export function isOnShelf(book: LocalBook) {
+  return book.Status !== "To-Buy"
+}
+
+export type ShelfCounts = {
+  shelf: number
+  borrowed: number
+  tbr: number
+  toBuy: number
+}
+
+export function shelfCounts(books: LocalBook[]): ShelfCounts {
+  const counts: ShelfCounts = { shelf: 0, borrowed: 0, tbr: 0, toBuy: 0 }
+
+  for (const book of books) {
+    if (isOnShelf(book)) counts.shelf += 1
+    if (book.Borrowed === "Yes") counts.borrowed += 1
+    if (book.Status === "TBR") counts.tbr += 1
+    if (book.Status === "To-Buy") counts.toBuy += 1
+  }
+
+  return counts
+}
+
+export const libraryViews = [
+  { key: "all", label: "All", href: "/library" },
+  { key: "tbr", label: "TBR", href: "/tbr" },
+  { key: "reading", label: "Reading", href: "/reading" },
+  { key: "done", label: "Done", href: "/done" },
+  { key: "toBuy", label: "To-Buy", href: "/to-buy" },
+  { key: "borrowed", label: "Borrowed", href: "/borrowed" },
+] as const
+
+export type LibraryViewKey = (typeof libraryViews)[number]["key"]
+export type LibraryViewCounts = Record<LibraryViewKey, number>
+
+export function libraryViewCounts(books: LocalBook[]): LibraryViewCounts {
+  const counts: LibraryViewCounts = {
+    all: 0,
+    tbr: 0,
+    reading: 0,
+    done: 0,
+    toBuy: 0,
+    borrowed: 0,
+  }
+
+  for (const book of books) {
+    if (book.deleted) continue
+    counts.all += 1
+    if (book.Status === "TBR") counts.tbr += 1
+    else if (book.Status === "Reading") counts.reading += 1
+    else if (book.Status === "Done") counts.done += 1
+    else if (book.Status === "To-Buy") counts.toBuy += 1
+    if (book.Borrowed === "Yes") counts.borrowed += 1
+  }
+
+  return counts
+}
+
+export function libraryViewForFilters(filters?: {
+  status?: string
+  borrowed?: string
+}): LibraryViewKey {
+  if (filters?.borrowed === "Yes") return "borrowed"
+  if (filters?.status === "TBR") return "tbr"
+  if (filters?.status === "Reading") return "reading"
+  if (filters?.status === "Done") return "done"
+  if (filters?.status === "To-Buy") return "toBuy"
+  return "all"
+}
+
+function calendarDay(value?: string) {
+  return value?.slice(0, 10) ?? ""
+}
+
+export function booksWaitingToStart(books: LocalBook[]) {
+  return books
+    .filter((book) => book.Status === "TBR" && book.Borrowed !== "Yes")
+    .sort((a, b) => {
+      const title = a.Title.localeCompare(b.Title, undefined, {
+        sensitivity: "base",
+      })
+      if (title !== 0) return title
+      return a.Author.localeCompare(b.Author, undefined, { sensitivity: "base" })
+    })
+}
+
+export function pickReadingCard(books: LocalBook[]) {
+  const reading = books.filter((book) => book.Status === "Reading")
+  reading.sort((a, b) => {
+    const aStart = calendarDay(a.StartDate)
+    const bStart = calendarDay(b.StartDate)
+    if (aStart !== bStart) {
+      if (!aStart) return 1
+      if (!bStart) return -1
+      return bStart.localeCompare(aStart)
+    }
+    const byAdded = calendarDay(b.DateAdded).localeCompare(calendarDay(a.DateAdded))
+    if (byAdded !== 0) return byAdded
+    return a.Title.localeCompare(b.Title, undefined, { sensitivity: "base" })
+  })
+  return reading[0] ?? null
+}
