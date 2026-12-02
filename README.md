@@ -30,6 +30,8 @@ This repository implements a flat, code-adjacent documentation framework. Explor
 
 ## Local development
 
+### Next.js PWA (current production website)
+
 The Next.js app in `src/` serves both the UI and `/api/*` Route Handlers. One process is enough:
 
 ```bash
@@ -41,6 +43,20 @@ cd src && npm install && npm run dev
 Or from the repo root: `npm run dev`.
 
 ISBN lookup uses Google Books and Open Library together. The first catalog that returns a match wins. Put `GOOGLE_BOOKS_API_KEY` in `src/.env.local`; unauthenticated Google Books requests are often rate-limited.
+
+### Expo app (web + iOS + Android)
+
+Universal client lives in `apps/maktaba` (Expo Router). Migration checklist: [`migration-progress.md`](./migration-progress.md).
+
+```bash
+cp apps/maktaba/.env.example apps/maktaba/.env
+# fill AIRTABLE_*, GOOGLE_BOOKS_API_KEY; set EXPO_PUBLIC_API_URL for device (e.g. http://<lan-ip>:8081 or your hosted API)
+cd apps/maktaba && npm install && npm start
+```
+
+From repo root (npm workspaces): `npm run expo`, `npm run expo:web`, `npm run expo:ios`, `npm run expo:android`.
+
+Expo ships the same `/api/books*` handlers as `+api.ts` for EAS Hosting. Until cutover, the Next API in `src/` remains the production backend.
 
 ## Deploy on Vercel
 
