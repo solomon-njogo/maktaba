@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -205,25 +206,39 @@ export default function LibraryScreen({
               colors={[ACCENT]}
             />
           }
-          renderItem={({ item }) => (
-            <Pressable
-              onPress={() => {
-                if (item.ISBN) router.push(`/books/${item.ISBN}`);
-              }}
-              style={styles.row}>
-              <View style={styles.rowText}>
-                <Text style={styles.rowTitle} numberOfLines={2}>
-                  {item.Title}
-                </Text>
-                <Text style={styles.rowAuthor} numberOfLines={1}>
-                  {item.Author || 'Unknown author'}
-                </Text>
-              </View>
-              <View style={styles.statusPill}>
-                <Text style={styles.statusText}>{item.Status}</Text>
-              </View>
-            </Pressable>
-          )}
+          renderItem={({ item }) => {
+            const coverUri = item.coverUrl ?? item.Thumbnail;
+            return (
+              <Pressable
+                onPress={() => {
+                  if (item.ISBN) router.push(`/books/${item.ISBN}`);
+                }}
+                style={styles.row}>
+                {coverUri ? (
+                  <Image
+                    source={{ uri: coverUri }}
+                    style={styles.rowCover}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <View style={[styles.rowCover, styles.coverPlaceholder]}>
+                    <Text style={styles.coverPlaceholderText}>Book</Text>
+                  </View>
+                )}
+                <View style={styles.rowText}>
+                  <Text style={styles.rowTitle} numberOfLines={2}>
+                    {item.Title}
+                  </Text>
+                  <Text style={styles.rowAuthor} numberOfLines={1}>
+                    {item.Author || 'Unknown author'}
+                  </Text>
+                </View>
+                <View style={styles.statusPill}>
+                  <Text style={styles.statusText}>{item.Status}</Text>
+                </View>
+              </Pressable>
+            );
+          }}
         />
       )}
     </View>
@@ -315,6 +330,25 @@ const styles = StyleSheet.create({
     borderColor: BORDER,
     padding: 14,
     marginBottom: 10,
+  },
+  rowCover: {
+    width: 44,
+    height: 66,
+    borderRadius: 6,
+    backgroundColor: PAPER,
+  },
+  coverPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: BORDER,
+  },
+  coverPlaceholderText: {
+    fontSize: 9,
+    fontWeight: '600',
+    color: MUTED,
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
   },
   rowText: {
     flex: 1,

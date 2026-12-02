@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -7,7 +8,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { Link, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useLibrary, usePendingQueue } from "@/components/library-provider";
@@ -106,14 +107,27 @@ export default function HomeScreen() {
         ]}>
         <Text style={styles.sectionLabel}>Currently reading</Text>
         {reading ? (
-          <>
-            <Text style={styles.bookTitle} numberOfLines={2}>
-              {reading.Title}
-            </Text>
-            <Text style={styles.bookAuthor} numberOfLines={1}>
-              {reading.Author}
-            </Text>
-          </>
+          <View style={styles.readingRow}>
+            {reading.coverUrl || reading.Thumbnail ? (
+              <Image
+                source={{ uri: reading.coverUrl ?? reading.Thumbnail }}
+                style={styles.readingCover}
+                resizeMode="cover"
+              />
+            ) : (
+              <View style={[styles.readingCover, styles.coverPlaceholder]}>
+                <Text style={styles.coverPlaceholderText}>Book</Text>
+              </View>
+            )}
+            <View style={styles.readingMeta}>
+              <Text style={styles.bookTitle} numberOfLines={2}>
+                {reading.Title}
+              </Text>
+              <Text style={styles.bookAuthor} numberOfLines={1}>
+                {reading.Author}
+              </Text>
+            </View>
+          </View>
         ) : (
           <Text style={styles.placeholder}>
             {!ready || (status.syncing && books.length === 0)
@@ -135,14 +149,6 @@ export default function HomeScreen() {
             <Text style={styles.tileLabel}>{dest.label}</Text>
           </Pressable>
         ))}
-      </View>
-
-      <View style={styles.footer}>
-        <Link href="/design-system" asChild>
-          <Pressable accessibilityRole="link" hitSlop={8}>
-            <Text style={styles.footerLink}>Design system</Text>
-          </Pressable>
-        </Link>
       </View>
     </ScrollView>
   );
@@ -222,6 +228,34 @@ const styles = StyleSheet.create({
     minHeight: 100,
     justifyContent: "center",
   },
+  readingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+  },
+  readingCover: {
+    width: 64,
+    height: 96,
+    borderRadius: 8,
+    backgroundColor: PAPER,
+  },
+  coverPlaceholder: {
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: BORDER,
+  },
+  coverPlaceholderText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: MUTED,
+    textTransform: "uppercase",
+    letterSpacing: 0.4,
+  },
+  readingMeta: {
+    flex: 1,
+    minWidth: 0,
+  },
   bookTitle: {
     fontSize: 20,
     fontWeight: "600",
@@ -266,16 +300,5 @@ const styles = StyleSheet.create({
   },
   cardPressed: {
     opacity: 0.92,
-  },
-  footer: {
-    flex: 1,
-    justifyContent: "flex-end",
-    alignItems: "center",
-    paddingTop: 24,
-  },
-  footerLink: {
-    fontSize: 13,
-    color: MUTED,
-    textDecorationLine: "underline",
   },
 });
