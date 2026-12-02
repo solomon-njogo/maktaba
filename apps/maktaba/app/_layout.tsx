@@ -67,7 +67,8 @@ export default function RootLayout() {
         <Stack.Screen name="reading" options={{ title: 'Reading' }} />
         <Stack.Screen name="tbr" options={{ title: 'TBR' }} />
         <Stack.Screen name="done" options={{ title: 'Done' }} />
-        <Stack.Screen name="to-buy" options={{ title: 'To-Buy' }} />
+        <Stack.Screen name="wishlist" options={{ title: 'Wishlist' }} />
+        <Stack.Screen name="to-buy" options={{ title: 'Wishlist' }} />
         <Stack.Screen name="borrowed" options={{ title: 'Borrowed' }} />
         <Stack.Screen name="books/[isbn]" options={{ title: 'Book' }} />
         <Stack.Screen name="pending" options={{ title: 'Pending changes' }} />

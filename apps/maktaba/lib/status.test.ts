@@ -13,8 +13,11 @@ import {
 describe("BOOK_STATUSES and STATUS_META", () => {
   it("lists statuses in pipeline order with metadata", () => {
     assert.deepEqual(BOOK_STATUSES, ["To-Buy", "TBR", "Reading", "Done"])
+    assert.equal(STATUS_META["To-Buy"].label, "Wishlist")
+    assert.equal(STATUS_META.TBR.label, "TBR")
+    assert.equal(STATUS_META.Reading.label, "Reading")
+    assert.equal(STATUS_META.Done.label, "Done")
     for (const status of BOOK_STATUSES) {
-      assert.equal(STATUS_META[status].label, status)
       assert.ok(STATUS_META[status].description.length > 0)
     }
   })

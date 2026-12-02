@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SymbolView } from 'expo-symbols';
@@ -25,9 +28,16 @@ import {
   MUTED,
   PAPER,
 } from '@/constants/MaktabaPalette';
-import { ApiError, searchCatalog } from '@/lib/api/books';
+import {
+  ApiError,
+  enrichCatalogCandidate,
+  searchCatalog,
+} from '@/lib/api/books';
 import { CURATED_GENRES } from '@/lib/genres';
+import { cleanIsbnString, isCompleteIsbn } from '@/lib/isbn';
+import { createLocalBook } from '@/lib/offline/books-repository';
 import { coverSources, groupBooksByGenre, topLibraryGenres } from '@/lib/shelf';
+import { STATUS_META } from '@/lib/status';
 import type { CatalogSearchCandidate } from '@/types/books';
 
 const POPULAR_LISTS = CURATED_GENRES.slice(0, 8);
@@ -37,21 +47,14 @@ function candidateKey(c: CatalogSearchCandidate) {
   return c.id || c.isbn13 || c.isbn || c.title;
 }
 
-function addHrefForCandidate(candidate: CatalogSearchCandidate) {
-  const isbn = candidate.isbn13 || candidate.isbn || candidate.isbn10;
-  if (isbn) {
-    return { pathname: '/add' as const, params: { isbn } };
-  }
-  return {
-    pathname: '/add' as const,
-    params: { q: candidate.title },
-  };
+function candidateIsbn(candidate: CatalogSearchCandidate) {
+  return candidate.isbn13 || candidate.isbn || candidate.isbn10 || '';
 }
 
 export default function DiscoveryScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { books } = useLibrary();
+  const { books, refresh } = useLibrary();
   const [searchOpen, setSearchOpen] = useState(true);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -65,6 +68,10 @@ export default function DiscoveryScreen() {
   >([]);
   const [loadingBrowse, setLoadingBrowse] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [selected, setSelected] = useState<CatalogSearchCandidate | null>(null);
+  const [editIsbn, setEditIsbn] = useState('');
+  const [enriching, setEnriching] = useState(false);
+  const [saving, setSaving] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   const userGenres = useMemo(() => topLibraryGenres(books, 3), [books]);
@@ -76,6 +83,17 @@ export default function DiscoveryScreen() {
     }
     return map;
   }, [books]);
+
+  const cleanedEditIsbn = useMemo(
+    () => cleanIsbnString(editIsbn),
+    [editIsbn]
+  );
+  const alreadyOwned = useMemo(() => {
+    if (!selected) return undefined;
+    const isbn = cleanedEditIsbn || candidateIsbn(selected);
+    if (!isbn) return undefined;
+    return books.find((book) => !book.deleted && book.ISBN === isbn);
+  }, [books, selected, cleanedEditIsbn]);
 
   const loadBrowse = useCallback(async () => {
     abortRef.current?.abort();
@@ -130,6 +148,7 @@ export default function DiscoveryScreen() {
 
     setSearching(true);
     setSearchError(null);
+    setSelected(null);
     try {
       const response = await searchCatalog(q, 16, controller.signal);
       setSearchResults(response.results);
@@ -172,6 +191,7 @@ export default function DiscoveryScreen() {
         setQuery('');
         setSearchResults([]);
         setSearchError(null);
+        setSelected(null);
       }
       return !open;
     });
@@ -179,12 +199,86 @@ export default function DiscoveryScreen() {
 
   function openGenre(genre: string) {
     setSearchOpen(true);
+    setSelected(null);
     setQuery(genre);
     void runSearch(genre);
   }
 
-  function quickAdd(candidate: CatalogSearchCandidate) {
-    router.push(addHrefForCandidate(candidate));
+  async function selectCandidate(candidate: CatalogSearchCandidate) {
+    setSelected(candidate);
+    setEditIsbn(candidateIsbn(candidate));
+
+    if (candidate.missingFields.length === 0) return;
+
+    setEnriching(true);
+    try {
+      const enriched = await enrichCatalogCandidate(candidate);
+      setSelected((current) =>
+        current && candidateKey(current) === candidateKey(candidate)
+          ? enriched
+          : current
+      );
+      setEditIsbn((prev) => prev || candidateIsbn(enriched));
+    } catch {
+      // Non-fatal: user can still add with Stage-1 metadata.
+    } finally {
+      setEnriching(false);
+    }
+  }
+
+  async function addSelectedToWishlist() {
+    if (!selected) return;
+
+    const isbn = cleanedEditIsbn || candidateIsbn(selected);
+    if (!isbn || !isCompleteIsbn(isbn)) {
+      Alert.alert(
+        'ISBN required',
+        'Every book in Maktaba needs an ISBN-10 or ISBN-13 before it can join Wishlist.'
+      );
+      return;
+    }
+
+    if (books.some((book) => !book.deleted && book.ISBN === isbn)) {
+      Alert.alert('Already in library', `ISBN ${isbn} is already in your library.`);
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await createLocalBook(isbn, {
+        Title: selected.title,
+        Author: selected.author || selected.authors?.join(', ') || '',
+        Genre: selected.genre,
+        Description: selected.description,
+        Thumbnail: selected.coverUrl,
+        Status: 'To-Buy',
+      });
+      await refresh();
+      const title = selected.title;
+      setSelected(null);
+      Alert.alert(
+        'Saved',
+        `“${title}” added to ${STATUS_META['To-Buy'].label}.`,
+        [
+          {
+            text: 'View wishlist',
+            onPress: () => router.push('/wishlist'),
+          },
+          { text: 'OK', style: 'cancel' },
+        ]
+      );
+    } catch (error) {
+      Alert.alert(
+        'Could not save',
+        error instanceof ApiError
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : 'Save failed.'
+      );
+    } finally {
+      setSaving(false);
+    }
   }
 
   const showSearchMode = searchOpen && query.trim().length > 0;
@@ -217,7 +311,10 @@ export default function DiscoveryScreen() {
           searchQuery={query}
           searchPlaceholder="Search by ISBN, title, or author…"
           onToggleSearch={toggleSearch}
-          onChangeQuery={setQuery}
+          onChangeQuery={(value) => {
+            setQuery(value);
+            setSelected(null);
+          }}
           onSubmitSearch={() => void runSearch(query)}
         />
       </View>
@@ -226,7 +323,90 @@ export default function DiscoveryScreen() {
         <Text style={[styles.error, styles.pad]}>{searchError}</Text>
       ) : null}
 
-      {showSearchMode ? (
+      {selected ? (
+        <View style={[styles.pad, styles.reviewWrap]}>
+          <View style={styles.reviewHeader}>
+            <Text style={styles.reviewLabel}>Add to Wishlist</Text>
+            <Pressable onPress={() => setSelected(null)} hitSlop={8}>
+              <Text style={styles.linkText}>Back to results</Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.reviewCard}>
+            {selected.coverUrl ? (
+              <Image
+                source={{ uri: selected.coverUrl }}
+                style={styles.reviewCover}
+                resizeMode="cover"
+              />
+            ) : (
+              <View style={[styles.reviewCover, styles.coverPlaceholder]}>
+                <Text style={styles.coverPlaceholderText}>No cover</Text>
+              </View>
+            )}
+            <View style={styles.reviewMeta}>
+              <Text style={styles.reviewTitle} numberOfLines={3}>
+                {selected.title}
+              </Text>
+              <Text style={styles.reviewAuthor} numberOfLines={2}>
+                {selected.author ||
+                  selected.authors?.join(', ') ||
+                  'Unknown author'}
+              </Text>
+              {selected.genre ? (
+                <Text style={styles.mutedSmall}>{selected.genre}</Text>
+              ) : null}
+              {enriching ? (
+                <View style={styles.enrichRow}>
+                  <ActivityIndicator size="small" color={ACCENT} />
+                  <Text style={styles.mutedSmall}>Fetching details…</Text>
+                </View>
+              ) : null}
+            </View>
+          </View>
+
+          <Text style={styles.fieldLabel}>ISBN</Text>
+          <TextInput
+            value={editIsbn}
+            onChangeText={setEditIsbn}
+            placeholder="ISBN-10 or ISBN-13"
+            placeholderTextColor={MUTED}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            style={styles.input}
+          />
+
+          {alreadyOwned ? (
+            <View style={styles.noticeBanner}>
+              <Text style={styles.noticeText}>
+                Already in Maktaba as {STATUS_META[alreadyOwned.Status].label}.
+              </Text>
+              <Pressable
+                onPress={() => router.push(`/books/${alreadyOwned.ISBN}`)}>
+                <Text style={styles.linkText}>Open existing</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void addSelectedToWishlist()}
+            disabled={saving || Boolean(alreadyOwned)}
+            style={({ pressed }) => [
+              styles.primaryBtn,
+              (pressed || saving) && styles.pressed,
+              (saving || alreadyOwned) && styles.primaryBtnDisabled,
+            ]}>
+            {saving ? (
+              <ActivityIndicator color={CARD} />
+            ) : (
+              <Text style={styles.primaryBtnText}>
+                Add to {STATUS_META['To-Buy'].label}
+              </Text>
+            )}
+          </Pressable>
+        </View>
+      ) : showSearchMode ? (
         <View style={styles.pad}>
           {searching ? (
             <View style={styles.inlineLoading}>
@@ -240,8 +420,8 @@ export default function DiscoveryScreen() {
               <CatalogRow
                 key={candidateKey(candidate)}
                 candidate={candidate}
-                onAdd={() => quickAdd(candidate)}
-                onPress={() => quickAdd(candidate)}
+                onAdd={() => void selectCandidate(candidate)}
+                onPress={() => void selectCandidate(candidate)}
               />
             ))
           )}
@@ -271,8 +451,8 @@ export default function DiscoveryScreen() {
                   <CatalogRow
                     key={candidateKey(candidate)}
                     candidate={candidate}
-                    onAdd={() => quickAdd(candidate)}
-                    onPress={() => quickAdd(candidate)}
+                    onAdd={() => void selectCandidate(candidate)}
+                    onPress={() => void selectCandidate(candidate)}
                   />
                 ))}
               </View>
@@ -327,8 +507,8 @@ export default function DiscoveryScreen() {
                   <CatalogRow
                     key={candidateKey(candidate)}
                     candidate={candidate}
-                    onAdd={() => quickAdd(candidate)}
-                    onPress={() => quickAdd(candidate)}
+                    onAdd={() => void selectCandidate(candidate)}
+                    onPress={() => void selectCandidate(candidate)}
                   />
                 ))}
               </View>
@@ -349,7 +529,7 @@ function CatalogRow({
   onAdd: () => void;
   onPress: () => void;
 }) {
-  const isbn = candidate.isbn13 || candidate.isbn || candidate.isbn10;
+  const isbn = candidateIsbn(candidate);
   const subtitle = [isbn ? `ISBN ${isbn}` : null, candidate.genre]
     .filter(Boolean)
     .join(' · ');
@@ -364,7 +544,7 @@ function CatalogRow({
       trailing={
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Add ${candidate.title}`}
+          accessibilityLabel={`Add ${candidate.title} to Wishlist`}
           hitSlop={8}
           onPress={onAdd}
           style={({ pressed }) => [styles.addBtn, pressed && styles.pressed]}>
@@ -403,6 +583,11 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: MUTED,
     lineHeight: 22,
+  },
+  mutedSmall: {
+    fontSize: 13,
+    color: MUTED,
+    lineHeight: 18,
   },
   error: {
     fontSize: 14,
@@ -457,5 +642,116 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.9,
+  },
+  reviewWrap: {
+    gap: 12,
+    marginBottom: 16,
+  },
+  reviewHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  reviewLabel: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: INK,
+  },
+  linkText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: ACCENT,
+  },
+  reviewCard: {
+    flexDirection: 'row',
+    gap: 14,
+    backgroundColor: CARD,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: BORDER,
+    padding: 14,
+  },
+  reviewCover: {
+    width: 72,
+    height: 108,
+    borderRadius: 8,
+    backgroundColor: BORDER,
+  },
+  coverPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 8,
+  },
+  coverPlaceholderText: {
+    fontSize: 11,
+    color: MUTED,
+    textAlign: 'center',
+  },
+  reviewMeta: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  reviewTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: INK,
+  },
+  reviewAuthor: {
+    fontSize: 15,
+    color: MUTED,
+  },
+  enrichRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: MUTED,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  input: {
+    backgroundColor: CARD,
+    borderWidth: 1,
+    borderColor: BORDER,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 16,
+    color: INK,
+  },
+  noticeBanner: {
+    backgroundColor: '#F7F3EA',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: BORDER,
+    padding: 12,
+    gap: 8,
+  },
+  noticeText: {
+    fontSize: 14,
+    color: INK,
+    lineHeight: 20,
+  },
+  primaryBtn: {
+    backgroundColor: ACCENT,
+    borderRadius: 14,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  primaryBtnDisabled: {
+    opacity: 0.55,
+  },
+  primaryBtnText: {
+    color: CARD,
+    fontSize: 16,
+    fontWeight: '700',
   },
 });

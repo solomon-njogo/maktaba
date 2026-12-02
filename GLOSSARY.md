@@ -13,7 +13,7 @@ The identifier of a book. A volume with no ISBN is not tracked.
 _Avoid_: Barcode
 
 **Status**:
-The pipeline state of a book: Reading, Done, TBR, or To-Buy.
+The pipeline state of a book: Reading, Done, TBR, or Wishlist.
 _Avoid_: Progress, percent complete
 
 **Reading**:
@@ -21,12 +21,12 @@ The status of a book that has been started and not finished.
 _Avoid_: Resume, reading position, reading goal, bookmark
 
 **Shelf**:
-The books Solomon owns. A book is on the shelf when its status is not To-Buy. A borrowed book stays on the shelf.
+The books Solomon owns. A book is on the shelf when its status is not Wishlist. A borrowed book stays on the shelf.
 _Avoid_: Book collection, holdings
 
-**To-Buy**:
-A book Solomon plans to acquire and does not yet own. It is not on the shelf.
-_Avoid_: Wishlist
+**Wishlist**:
+A book Solomon plans to acquire and does not yet own. It is not on the shelf. Stored status value remains `To-Buy` for Airtable compatibility.
+_Avoid_: To-Buy (in UI copy)
 
 **Borrowed**:
 A book that is out of Solomon's possession and still his. Borrowed is not a status.
