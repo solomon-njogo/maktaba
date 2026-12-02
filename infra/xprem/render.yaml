@@ -1,0 +1,59 @@
+# Render Blueprint for xprem v3.2.8 (control-plane mode).
+# Docs: https://docs.render.com/blueprint-spec
+# Image: ghcr.io/mercuretechnologies/xprem:v3.2.8
+#
+# Prerequisites (provision outside Render — free tiers):
+#   1. Neon Free Postgres → DB_URL
+#   2. Cloudflare R2 private bucket + S3 API token → AWS_* / S3_BUCKET_NAME
+#   3. openssl rand -base64 32 ×2 → JWT_SECRET, DB_KEYS_MASTER_KEY_B64
+#
+# Deploy: Render Dashboard → New → Blueprint → select this file (or paste contents).
+# After deploy, open https://<service>.onrender.com/dashboard and finish app setup
+# (see docs/xprem-ota.md). Then set BASE_URL to the real https URL if needed.
+
+services:
+  - type: web
+    name: maktaba-xprem
+    runtime: image
+    plan: free
+    image:
+      url: ghcr.io/mercuretechnologies/xprem:v3.2.8
+    healthCheckPath: /hc
+    envVars:
+      - key: PORT
+        value: "3000"
+      - key: BASE_URL
+        # Replace after first deploy with https://<service>.onrender.com
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: DB_URL
+        sync: false
+      - key: DB_KEYS_MASTER_KEY_B64
+        sync: false
+      - key: STORAGE_MODE
+        value: s3
+      - key: AWS_REGION
+        value: auto
+      - key: AWS_BASE_ENDPOINT
+        # https://<account-id>.r2.cloudflarestorage.com
+        sync: false
+      - key: S3_BUCKET_NAME
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: CACHE_MODE
+        value: local
+      - key: USE_DASHBOARD
+        value: "true"
+      - key: DASHBOARD_ROOT_REDIRECT
+        value: "true"
+      - key: ADMIN_EMAIL
+        # Seeded once on first boot — remove from Render after first login
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: DISABLE_TELEMETRY
+        value: "true"

@@ -12,11 +12,15 @@
     "start": "npm run start --prefix src",
     "lint": "npm run lint --prefix src",
     "test": "npm test --prefix src",
+    "db:migrate": "node ./scripts/db-migrate.mjs",
     "expo": "npm run start --workspace=@maktaba/app",
     "expo:android": "npm run android --workspace=@maktaba/app",
     "expo:ios": "npm run ios --workspace=@maktaba/app",
     "expo:web": "npm run web --workspace=@maktaba/app",
-    "expo:run:android": "npm run run:android --workspace=@maktaba/app"
+    "expo:run:android": "npm run run:android --workspace=@maktaba/app",
+    "expo:ota:publish": "npm run ota:publish --workspace=@maktaba/app --",
+    "expo:ota:publish:android": "npm run ota:publish:android --workspace=@maktaba/app --",
+    "expo:ota:rollback": "npm run ota:rollback --workspace=@maktaba/app --"
   },
   "repository": {
     "type": "git",
@@ -26,5 +30,9 @@
   "bugs": {
     "url": "https://github.com/solomon-njogo/maktaba/issues"
   },
-  "homepage": "https://github.com/solomon-njogo/maktaba#readme"
+  "homepage": "https://github.com/solomon-njogo/maktaba#readme",
+  "dependencies": {
+    "@neon/config": "^1.14.13",
+    "@neon/env": "^2.1.16"
+  }
 }

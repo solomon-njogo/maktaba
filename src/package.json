@@ -8,10 +8,12 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
-    "test": "node --test --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON lib/shelf.test.ts lib/status.test.ts && esbuild lib/offline/outbox-drain.test.ts --bundle --platform=node --format=esm --outfile=.test-cache/outbox-drain.test.mjs --alias:@=. && esbuild lib/server/book-service.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.test-cache/book-service.test.mjs --alias:@=. --alias:next/server=next/server.js && node --test --test-force-exit .test-cache/outbox-drain.test.mjs .test-cache/book-service.test.mjs"
+    "db:migrate": "node ../scripts/db-migrate.mjs",
+    "test": "node --test --experimental-strip-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON lib/shelf.test.ts lib/status.test.ts && esbuild lib/offline/outbox-drain.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.test-cache/outbox-drain.test.mjs --alias:@=. && esbuild lib/server/book-service.test.ts --bundle --platform=node --format=esm --packages=external --outfile=.test-cache/book-service.test.mjs --alias:@=. --alias:next/server=next/server.js && node --test --test-force-exit .test-cache/outbox-drain.test.mjs .test-cache/book-service.test.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
+    "@vercel/functions": "^3.12.0",
     "@zxing/browser": "^0.2.1",
     "@zxing/library": "^0.23.0",
     "class-variance-authority": "^0.7.1",
@@ -20,6 +22,7 @@
     "lucide-react": "^1.39.0",
     "next": "16.3.4",
     "next-themes": "^0.4.6",
+    "pg": "^8.23.1",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "shadcn": "^4.19.1",
@@ -31,6 +34,7 @@
     "@serwist/turbopack": "^9.5.12",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "esbuild": "^0.28.2",

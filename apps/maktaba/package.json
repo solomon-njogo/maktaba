@@ -13,6 +13,7 @@
     "expo-sqlite": "~58.0.18",
     "expo-status-bar": "~58.0.5",
     "expo-symbols": "~58.0.5",
+    "expo-updates": "~58.0.23",
     "expo-web-browser": "~58.1.0",
     "idb": "^8.0.4",
     "react": "19.3.0",
@@ -26,6 +27,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
+    "eoas": "3.2.8",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -33,7 +35,11 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "run:android": "expo run:android"
+    "run:android": "expo run:android",
+    "ota:publish": "node ./scripts/ota-publish.mjs",
+    "ota:publish:android": "node ./scripts/ota-publish.mjs --platform android",
+    "ota:rollback": "eoas rollback",
+    "ota:validate-server": "eoas server:validate"
   },
   "private": true
 }
