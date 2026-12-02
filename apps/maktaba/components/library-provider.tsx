@@ -29,6 +29,7 @@ type LibraryContextValue = {
   ready: boolean;
   status: SyncStatus;
   refresh: () => Promise<void>;
+  syncNow: () => Promise<void>;
   bookByIsbn: (isbn: string) => LocalBook | undefined;
 };
 
@@ -44,6 +45,7 @@ const LibraryContext = createContext<LibraryContextValue>({
   ready: false,
   status: idleStatus,
   refresh: async () => {},
+  syncNow: async () => {},
   bookByIsbn: () => undefined,
 });
 
@@ -58,6 +60,7 @@ export function useLibrary(filters?: LibraryFilters) {
     ready: context.ready,
     status: context.status,
     refresh: context.refresh,
+    syncNow: context.syncNow,
   };
 }
 
@@ -118,9 +121,19 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const syncNow = useCallback(async () => {
+    const mod = await import("@/lib/offline/sync");
+    await mod.hydrateLibrary();
+    await refresh();
+  }, [refresh]);
+
   useEffect(() => {
     void refresh();
-    void import("@/lib/offline/sync").then((mod) => mod.startOfflineSync());
+    void import("@/lib/offline/sync")
+      .then((mod) => mod.startOfflineSync())
+      .catch((error) => {
+        console.warn("Failed to start offline sync:", error);
+      });
     return subscribeLibrary(() => {
       void refresh();
     });
@@ -133,8 +146,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ books, outbox, ready, status, refresh, bookByIsbn }),
-    [books, outbox, ready, status, refresh, bookByIsbn]
+    () => ({ books, outbox, ready, status, refresh, syncNow, bookByIsbn }),
+    [books, outbox, ready, status, refresh, syncNow, bookByIsbn]
   );
 
   return (

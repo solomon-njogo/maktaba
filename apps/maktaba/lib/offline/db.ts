@@ -5,6 +5,28 @@ import type { LocalBook, OutboxOp } from "./types";
 const DB_NAME = "maktaba";
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
+let txChain: Promise<void> = Promise.resolve();
+
+async function withSerializedTransaction<T>(
+  task: (db: SQLite.SQLiteDatabase) => Promise<T>
+): Promise<T> {
+  const previous = txChain;
+  let release!: () => void;
+  txChain = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await previous;
+  try {
+    const db = await getDb();
+    let result!: T;
+    await db.withTransactionAsync(async () => {
+      result = await task(db);
+    });
+    return result;
+  } finally {
+    release();
+  }
+}
 
 const SCHEMA = `
   PRAGMA journal_mode = WAL;
@@ -82,8 +104,7 @@ export async function commitBookChanges(
   puts: LocalBook[],
   deletes: string[]
 ): Promise<void> {
-  const db = await getDb();
-  await db.withTransactionAsync(async () => {
+  await withSerializedTransaction(async (db) => {
     for (const book of puts) {
       if (!book.ISBN) continue;
       await db.runAsync(
@@ -130,35 +151,31 @@ export async function updateOutboxOp(
   id: string,
   updater: (op: OutboxOp) => OutboxOp | null
 ): Promise<OutboxOp | undefined> {
-  const db = await getDb();
-  let result: OutboxOp | undefined;
-  await db.withTransactionAsync(async () => {
+  return withSerializedTransaction(async (db) => {
     const row = await db.getFirstAsync<{ data: string; created_at: number }>(
       "SELECT data, created_at FROM outbox WHERE id = ?",
       [id]
     );
-    if (!row) return;
+    if (!row) return undefined;
     const existing = parseOutbox(row);
     const next = updater(existing);
     if (!next) {
       await db.runAsync("DELETE FROM outbox WHERE id = ?", [id]);
-      return;
+      return undefined;
     }
     await db.runAsync(
       "UPDATE outbox SET created_at = ?, data = ? WHERE id = ?",
       [next.createdAt, JSON.stringify(next), id]
     );
-    result = next;
+    return next;
   });
-  return result;
 }
 
 export async function resetOutboxOpsForRetry(opId?: string): Promise<void> {
-  const db = await getDb();
   const ops = opId
     ? ([(await getOutboxOp(opId))].filter(Boolean) as OutboxOp[])
     : await getOutbox();
-  await db.withTransactionAsync(async () => {
+  await withSerializedTransaction(async (db) => {
     for (const op of ops) {
       if (
         opId ||
@@ -212,9 +229,7 @@ export type BookAndOutboxTx = {
 export async function commitBookAndOutbox<T>(
   fn: (tx: BookAndOutboxTx) => Promise<T>
 ): Promise<T> {
-  const db = await getDb();
-  let result!: T;
-  await db.withTransactionAsync(async () => {
+  return withSerializedTransaction(async (db) => {
     const booksCache = new Map<string, LocalBook>();
     const outboxCache = new Map<string, OutboxOp>();
 
@@ -304,43 +319,41 @@ export async function commitBookAndOutbox<T>(
       },
     };
 
-    result = await fn(tx);
+    return fn(tx);
   });
-  return result;
 }
 
 export async function replaceOutboxOrder(ids: string[]): Promise<void> {
-  const db = await getDb();
-  const current = await readOutboxOrdered(db);
-  const byId = new Map(current.map((op) => [op.id, op]));
-  const byIsbnQueue = new Map<string, OutboxOp[]>();
+  await withSerializedTransaction(async (db) => {
+    const current = await readOutboxOrdered(db);
+    const byId = new Map(current.map((op) => [op.id, op]));
+    const byIsbnQueue = new Map<string, OutboxOp[]>();
 
-  for (const op of current) {
-    const list = byIsbnQueue.get(op.isbn) ?? [];
-    list.push(op);
-    byIsbnQueue.set(op.isbn, list);
-  }
+    for (const op of current) {
+      const list = byIsbnQueue.get(op.isbn) ?? [];
+      list.push(op);
+      byIsbnQueue.set(op.isbn, list);
+    }
 
-  const slotIsbns: string[] = [];
-  for (const id of ids) {
-    const op = byId.get(id);
-    if (!op) continue;
-    slotIsbns.push(op.isbn);
-    byId.delete(id);
-  }
-  for (const leftover of byId.values()) {
-    slotIsbns.push(leftover.isbn);
-  }
+    const slotIsbns: string[] = [];
+    for (const id of ids) {
+      const op = byId.get(id);
+      if (!op) continue;
+      slotIsbns.push(op.isbn);
+      byId.delete(id);
+    }
+    for (const leftover of byId.values()) {
+      slotIsbns.push(leftover.isbn);
+    }
 
-  const next: OutboxOp[] = [];
-  for (const isbn of slotIsbns) {
-    const queue = byIsbnQueue.get(isbn);
-    const op = queue?.shift();
-    if (op) next.push(op);
-  }
+    const next: OutboxOp[] = [];
+    for (const isbn of slotIsbns) {
+      const queue = byIsbnQueue.get(isbn);
+      const op = queue?.shift();
+      if (op) next.push(op);
+    }
 
-  const start = Math.max(1, Date.now() - next.length);
-  await db.withTransactionAsync(async () => {
+    const start = Math.max(1, Date.now() - next.length);
     for (let i = 0; i < next.length; i++) {
       const op = next[i];
       const updated: OutboxOp = {

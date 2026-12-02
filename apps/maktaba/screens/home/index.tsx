@@ -1,9 +1,18 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useState } from "react";
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { Link, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useLibrary, usePendingQueue } from "@/components/library-provider";
 import {
+  ACCENT,
   BORDER,
   CARD,
   INK,
@@ -15,11 +24,21 @@ import { countDestinations, pickReadingCard, shelfCounts } from "@/lib/shelf";
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { books, ready } = useLibrary();
+  const { books, ready, syncNow } = useLibrary();
   const { status } = usePendingQueue();
+  const [refreshing, setRefreshing] = useState(false);
   const pendingCount = status.pendingCount;
   const counts = shelfCounts(books);
   const reading = pickReadingCard(books);
+
+  async function handleRefresh() {
+    setRefreshing(true);
+    try {
+      await syncNow();
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   const countByKey: Record<string, number> = {
     shelf: counts.shelf,
@@ -29,8 +48,36 @@ export default function HomeScreen() {
   };
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top + 16 }]}>
+    <ScrollView
+      style={styles.root}
+      contentContainerStyle={[
+        styles.content,
+        { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 24 },
+      ]}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing || status.syncing}
+          onRefresh={() => void handleRefresh()}
+          tintColor={ACCENT}
+          colors={[ACCENT]}
+        />
+      }>
       <Text style={styles.brand}>Maktaba</Text>
+
+      {status.lastError && pendingCount === 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => void handleRefresh()}
+          style={({ pressed }) => [
+            styles.errorBanner,
+            pressed && styles.cardPressed,
+          ]}>
+          <Text style={styles.errorBannerTitle}>Couldn’t sync library</Text>
+          <Text style={styles.errorBannerHint}>
+            {status.lastError} · Tap to retry
+          </Text>
+        </Pressable>
+      ) : null}
 
       {pendingCount > 0 ? (
         <Pressable
@@ -69,7 +116,9 @@ export default function HomeScreen() {
           </>
         ) : (
           <Text style={styles.placeholder}>
-            {ready ? "No book in progress" : "Loading your library…"}
+            {!ready || (status.syncing && books.length === 0)
+              ? "Loading your library…"
+              : "No book in progress"}
           </Text>
         )}
       </Pressable>
@@ -95,7 +144,7 @@ export default function HomeScreen() {
           </Pressable>
         </Link>
       </View>
-    </View>
+    </ScrollView>
   );
 }
 
@@ -103,8 +152,10 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: PAPER,
+  },
+  content: {
+    flexGrow: 1,
     paddingHorizontal: 20,
-    paddingBottom: 24,
   },
   brand: {
     fontSize: 32,
@@ -112,6 +163,26 @@ const styles = StyleSheet.create({
     color: INK,
     letterSpacing: -0.5,
     marginBottom: 24,
+  },
+  errorBanner: {
+    backgroundColor: "#FDF5F5",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E5C4C4",
+    padding: 14,
+    marginBottom: 16,
+    borderLeftWidth: 4,
+    borderLeftColor: "#8B3A3A",
+  },
+  errorBannerTitle: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: "#8B3A3A",
+    marginBottom: 4,
+  },
+  errorBannerHint: {
+    fontSize: 13,
+    color: MUTED,
   },
   pendingBanner: {
     backgroundColor: CARD,

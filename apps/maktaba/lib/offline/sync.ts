@@ -56,6 +56,7 @@ let rateLimitedUntil = 0
 let baseRetryDelayMs = DEFAULT_BASE_RETRY_DELAY_MS
 let retryTimer: ReturnType<typeof setTimeout> | null = null
 let intervalTimer: ReturnType<typeof setInterval> | null = null
+let appStateSubscription: { remove: () => void } | null = null
 
 let activeDrainPromise: Promise<DrainResult> | null = null
 let queuedDrainOptions: DrainOptions | null = null
@@ -72,7 +73,9 @@ type SyncCapableRegistration = ServiceWorkerRegistration & {
 }
 
 function isBrowserOnline() {
-  return typeof navigator === "undefined" ? true : navigator.onLine
+  return typeof navigator !== "undefined" && typeof navigator.onLine === "boolean"
+    ? navigator.onLine
+    : true
 }
 
 function beginWork() {
@@ -749,13 +752,20 @@ export function startOfflineSync() {
     void requestBackgroundSync()
   }
 
-  if (typeof window !== "undefined") {
+  const hasBrowserWindow =
+    typeof window !== "undefined" &&
+    typeof window.addEventListener === "function"
+
+  if (hasBrowserWindow) {
     window.addEventListener("online", onActive)
     window.addEventListener("offline", () => {
       notifyLibrary()
       void requestBackgroundSync()
     })
-    if (typeof document !== "undefined") {
+    if (
+      typeof document !== "undefined" &&
+      typeof document.addEventListener === "function"
+    ) {
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible") onActive()
       })
@@ -777,10 +787,9 @@ export function startOfflineSync() {
   } else {
     // Native: periodic hydrate + resume on foreground.
     const { AppState } = require("react-native") as typeof import("react-native")
-    const sub = AppState.addEventListener("change", (state) => {
+    appStateSubscription = AppState.addEventListener("change", (state) => {
       if (state === "active") onActive()
     })
-    void sub
     intervalTimer = globalThis.setInterval(() => {
       if (!isBrowserOnline()) return
       void hydrateLibrary()
@@ -797,6 +806,10 @@ export function __resetSyncForTests(options?: { baseRetryDelayMs?: number }) {
   if (intervalTimer !== null) {
     globalThis.clearInterval(intervalTimer)
     intervalTimer = null
+  }
+  if (appStateSubscription !== null) {
+    appStateSubscription.remove()
+    appStateSubscription = null
   }
   pulling = false
   started = false

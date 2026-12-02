@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   FlatList,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -60,9 +61,19 @@ export default function LibraryScreen({
 }: Props) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { books: allBooks, ready } = useLibrary();
+  const { books: allBooks, ready, status, syncNow } = useLibrary();
   const { books } = useLibrary(filters);
   const [query, setQuery] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+
+  async function handleRefresh() {
+    setRefreshing(true);
+    try {
+      await syncNow();
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   const counts = useMemo(() => libraryViewCounts(allBooks), [allBooks]);
   const activeView = libraryViewForFilters(filters);
@@ -148,23 +159,52 @@ export default function LibraryScreen({
           clearButtonMode="while-editing"
           style={styles.search}
         />
+
+        {status.lastError ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void handleRefresh()}
+            style={styles.syncErrorRow}>
+            <Text style={styles.syncErrorText}>
+              Sync error: {status.lastError} · Tap to retry
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
 
-      {!ready ? (
+      {!ready || (status.syncing && allBooks.length === 0) ? (
         <View style={styles.centered}>
           <ActivityIndicator color={ACCENT} />
           <Text style={styles.muted}>Loading library…</Text>
         </View>
       ) : visibleBooks.length === 0 ? (
-        <View style={styles.centered}>
+        <ScrollView
+          style={styles.emptyScroll}
+          contentContainerStyle={styles.emptyScrollContent}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing || status.syncing}
+              onRefresh={() => void handleRefresh()}
+              tintColor={ACCENT}
+              colors={[ACCENT]}
+            />
+          }>
           <Text style={styles.empty}>{emptyMessage()}</Text>
-        </View>
+        </ScrollView>
       ) : (
         <FlatList
           data={visibleBooks}
           keyExtractor={(item) => item.ISBN ?? item.id ?? item.Title}
           contentContainerStyle={styles.listContent}
           keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing || status.syncing}
+              onRefresh={() => void handleRefresh()}
+              tintColor={ACCENT}
+              colors={[ACCENT]}
+            />
+          }
           renderItem={({ item }) => (
             <Pressable
               onPress={() => {
@@ -310,6 +350,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 32,
     gap: 12,
   },
+  emptyScroll: {
+    flex: 1,
+  },
+  emptyScrollContent: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 32,
+    gap: 12,
+  },
   muted: {
     fontSize: 15,
     color: MUTED,
@@ -319,5 +369,18 @@ const styles = StyleSheet.create({
     color: MUTED,
     textAlign: 'center',
     lineHeight: 24,
+  },
+  syncErrorRow: {
+    backgroundColor: '#FDF5F5',
+    borderWidth: 1,
+    borderColor: '#E5C4C4',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  syncErrorText: {
+    fontSize: 13,
+    color: '#8B3A3A',
+    lineHeight: 18,
   },
 });
