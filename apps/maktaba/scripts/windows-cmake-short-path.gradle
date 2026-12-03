@@ -1,0 +1,35 @@
+import org.gradle.api.Action
+
+// Windows MAX_PATH workaround:
+// 1. Move CMake staging dirs for deep native subprojects under C:/b.
+// 2. Override CMAKE_OBJECT_PATH_MAX to 240 on :app during AGP finalizeDsl so it
+//    runs AFTER V:\packages\gradle\init.gradle's afterEvaluate (which adds 128,
+//    shorter than :app's 137-char codegen dir and disabling CMake MD5 hashing).
+allprojects { project ->
+  afterEvaluate {
+    if (project.name != "app" && project.name != "react-native-reanimated") return
+    def androidExt = project.extensions.findByName("android")
+    if (androidExt == null) return
+    def cmake = androidExt.externalNativeBuild?.cmake
+    if (cmake != null && cmake.buildStagingDirectory == null) {
+      cmake.buildStagingDirectory = project.name == "app"
+        ? new File("C:/b")
+        : new File("C:/b/reanim")
+      println("[windows-cmake-short-path] ${project.path} -> ${cmake.buildStagingDirectory}")
+    }
+  }
+
+  project.pluginManager.withPlugin("com.android.application") {
+    def components = project.extensions.findByName("androidComponents")
+    if (components != null) {
+      components.finalizeDsl({ ext ->
+        def cmakeArgs = ext.defaultConfig?.externalNativeBuild?.cmake?.arguments
+        if (cmakeArgs != null) {
+          cmakeArgs.removeIf { it?.toString()?.startsWith("-DCMAKE_OBJECT_PATH_MAX=") }
+          cmakeArgs.add("-DCMAKE_OBJECT_PATH_MAX=240")
+          println("[windows-cmake-short-path] ${project.path} finalized cmake arguments=${cmakeArgs}")
+        }
+      } as Action)
+    }
+  }
+}

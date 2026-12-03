@@ -18,6 +18,7 @@
     "expo:ios": "npm run ios --workspace=@maktaba/app",
     "expo:web": "npm run web --workspace=@maktaba/app",
     "expo:run:android": "npm run run:android --workspace=@maktaba/app",
+    "expo:run:android:release": "npm run run:android:release --workspace=@maktaba/app",
     "expo:ota:publish": "npm run ota:publish --workspace=@maktaba/app --",
     "expo:ota:publish:android": "npm run ota:publish:android --workspace=@maktaba/app --",
     "expo:ota:rollback": "npm run ota:rollback --workspace=@maktaba/app --"

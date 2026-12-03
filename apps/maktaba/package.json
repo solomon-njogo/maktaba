@@ -38,6 +38,7 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "run:android": "expo run:android",
+    "run:android:release": "node ./scripts/run-android-release.mjs",
     "ota:publish": "node ./scripts/ota-publish.mjs",
     "ota:publish:android": "node ./scripts/ota-publish.mjs --platform android",
     "ota:rollback": "eoas rollback",

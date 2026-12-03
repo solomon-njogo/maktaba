@@ -33,10 +33,6 @@ const MaktabaTheme: Theme = {
   },
 };
 
-SplashScreen.preventAutoHideAsync();
-
-let didHideSplash = false;
-
 export default function RootLayout() {
   // SpaceMono is only used on the design-system screen. Holding the native
   // splash until it loads leaves the launch screen up forever when the asset
@@ -51,11 +47,9 @@ export default function RootLayout() {
     }
   }, [error]);
 
-  // Hide before children render so a startup exception cannot keep the splash up.
-  if (!didHideSplash) {
-    didHideSplash = true;
+  useEffect(() => {
     SplashScreen.hide();
-  }
+  }, []);
 
   return (
     <ThemeProvider value={MaktabaTheme}>
