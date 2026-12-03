@@ -35,23 +35,26 @@ const MaktabaTheme: Theme = {
 
 SplashScreen.preventAutoHideAsync();
 
+let didHideSplash = false;
+
 export default function RootLayout() {
-  const [loaded, error] = useFonts({
+  // SpaceMono is only used on the design-system screen. Holding the native
+  // splash until it loads leaves the launch screen up forever when the asset
+  // request fails or never settles (including after an OTA).
+  const [, error] = useFonts({
     SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
   });
 
   useEffect(() => {
-    if (error) throw error;
+    if (error) {
+      console.warn('SpaceMono failed to load. Continuing with system fonts.', error);
+    }
   }, [error]);
 
-  useEffect(() => {
-    if (loaded) {
-      SplashScreen.hideAsync();
-    }
-  }, [loaded]);
-
-  if (!loaded) {
-    return null;
+  // Hide before children render so a startup exception cannot keep the splash up.
+  if (!didHideSplash) {
+    didHideSplash = true;
+    SplashScreen.hide();
   }
 
   return (
