@@ -31,6 +31,8 @@ type IsbnBarcodeScannerProps = {
   onCancel: () => void
   onError: (message: string) => void
   onInvalid: () => void
+  /** Label for leaving the scanner (manual entry escape hatch). */
+  cancelLabel?: string
 }
 
 export function cameraAvailable() {
@@ -75,6 +77,7 @@ export function IsbnBarcodeScanner({
   onCancel,
   onError,
   onInvalid,
+  cancelLabel = "Type ISBN instead",
 }: IsbnBarcodeScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const onDetectRef = useRef(onDetect)
@@ -235,7 +238,7 @@ export function IsbnBarcodeScanner({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="relative aspect-[3/4] max-h-[min(60dvh,28rem)] w-full overflow-hidden rounded-xl bg-black">
+      <div className="relative aspect-[3/4] max-h-[min(68dvh,32rem)] w-full overflow-hidden rounded-xl bg-black">
         <video
           ref={videoRef}
           className="size-full object-cover"
@@ -255,18 +258,20 @@ export function IsbnBarcodeScanner({
             </p>
           </div>
         ) : null}
+        <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 bg-gradient-to-t from-black/70 to-transparent px-4 pb-4 pt-10">
+          <p className="text-sm font-medium text-white">
+            Hold steady over the barcode
+          </p>
+          <Button
+            type="button"
+            variant="secondary"
+            className="h-touch w-full border-0 bg-white/20 text-white hover:bg-white/30 md:h-8 md:w-auto"
+            onClick={onCancel}
+          >
+            {cancelLabel}
+          </Button>
+        </div>
       </div>
-      <p className="text-sm text-muted-foreground">
-        Keep pointing at ISBN barcodes. Tap Done when you are finished.
-      </p>
-      <Button
-        type="button"
-        variant="outline"
-        className="h-touch w-full md:h-8 md:w-auto"
-        onClick={onCancel}
-      >
-        Done
-      </Button>
     </div>
   )
 }

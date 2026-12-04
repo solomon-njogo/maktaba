@@ -1,10 +1,10 @@
-/** Warm light palette aligned with the Maktaba PWA (canvas #E7E2DA). */
-const canvas = '#E7E2DA';
-const card = '#FBF9F6';
-const foreground = '#1C1917';
-const mutedText = '#6B6560';
-const border = '#D9D3C9';
-const tint = '#3D3834';
+/** Clean reading UI — white canvas with hot-pink accents. */
+const canvas = '#FFFFFF';
+const card = '#F7F7F7';
+const foreground = '#1A1A1A';
+const mutedText = '#8A8A8A';
+const border = '#EAEAEA';
+const tint = '#FF3B7A';
 
 export default {
   light: {

@@ -1,7 +1,8 @@
+import type { ReactNode } from 'react';
 import { SymbolView } from 'expo-symbols';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { BORDER, CARD, INK, MUTED } from '@/constants/MaktabaPalette';
+import { ACCENT, BORDER, CARD, INK, MUTED } from '@/constants/MaktabaPalette';
 
 type Props = {
   title: string;
@@ -11,6 +12,8 @@ type Props = {
   onToggleSearch: () => void;
   onChangeQuery: (value: string) => void;
   onSubmitSearch?: () => void;
+  /** Optional leading/trailing actions next to search (e.g. checkmark). */
+  trailing?: ReactNode;
 };
 
 export function ScreenHeader({
@@ -21,6 +24,7 @@ export function ScreenHeader({
   onToggleSearch,
   onChangeQuery,
   onSubmitSearch,
+  trailing,
 }: Props) {
   return (
     <View style={styles.wrap}>
@@ -28,22 +32,28 @@ export function ScreenHeader({
         <Text style={styles.title} numberOfLines={1}>
           {title}
         </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={searchOpen ? 'Close search' : 'Open search'}
-          hitSlop={12}
-          onPress={onToggleSearch}
-          style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}>
-          <SymbolView
-            name={{
-              ios: searchOpen ? 'xmark' : 'magnifyingglass',
-              android: searchOpen ? 'close' : 'search',
-              web: searchOpen ? 'close' : 'search',
-            }}
-            tintColor={INK}
-            size={22}
-          />
-        </Pressable>
+        <View style={styles.actions}>
+          {trailing}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={searchOpen ? 'Close search' : 'Open search'}
+            hitSlop={12}
+            onPress={onToggleSearch}
+            style={({ pressed }) => [
+              styles.iconBtn,
+              pressed && styles.pressed,
+            ]}>
+            <SymbolView
+              name={{
+                ios: searchOpen ? 'xmark' : 'magnifyingglass',
+                android: searchOpen ? 'close' : 'search',
+                web: searchOpen ? 'close' : 'search',
+              }}
+              tintColor={ACCENT}
+              size={22}
+            />
+          </Pressable>
+        </View>
       </View>
 
       {searchOpen ? (
@@ -83,18 +93,20 @@ const styles = StyleSheet.create({
     color: INK,
     letterSpacing: -0.6,
   },
+  actions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   iconBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: CARD,
-    borderWidth: 1,
-    borderColor: BORDER,
   },
   pressed: {
-    opacity: 0.85,
+    opacity: 0.7,
   },
   search: {
     backgroundColor: CARD,

@@ -254,6 +254,20 @@ describe("start-reading list", () => {
     assert.deepEqual(waiting, ["Fledgling", "Kindred"])
   })
 
+  it("uses a saved queue and appends titles that are not in it", () => {
+    const waiting = booksWaitingToStart(
+      [
+        book({ Title: "Fledgling", ISBN: "1", Status: "TBR" }),
+        book({ Title: "Kindred", ISBN: "2", Status: "TBR" }),
+        book({ Title: "Wild Seed", ISBN: "3", Status: "TBR" }),
+        book({ Title: "Dawn", ISBN: "4", Status: "TBR", Borrowed: "Yes" }),
+      ],
+      ["2", "1"]
+    ).map((item) => item.Title)
+
+    assert.deepEqual(waiting, ["Kindred", "Fledgling", "Wild Seed"])
+  })
+
   it("is empty when nothing is waiting", () => {
     const waiting = booksWaitingToStart([
       book({ Title: "Dawn", Status: "TBR", Borrowed: "Yes" }),

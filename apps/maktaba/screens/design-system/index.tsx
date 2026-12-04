@@ -12,10 +12,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   ACCENT,
+  ACCENT_SOFT,
   BORDER,
   CARD,
   INK,
   MUTED,
+  ON_ACCENT,
   PAPER,
   STATUS_COLORS,
 } from '@/constants/MaktabaPalette';
@@ -127,6 +129,8 @@ export default function DesignSystemScreen() {
     { name: 'CARD', color: CARD },
     { name: 'BORDER', color: BORDER },
     { name: 'ACCENT', color: ACCENT },
+    { name: 'ACCENT_SOFT', color: ACCENT_SOFT },
+    { name: 'ON_ACCENT', color: ON_ACCENT },
   ] as const;
 
   return (
@@ -442,7 +446,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   buttonPrimaryText: {
-    color: CARD,
+    color: ON_ACCENT,
     fontSize: 15,
     fontWeight: '600',
   },

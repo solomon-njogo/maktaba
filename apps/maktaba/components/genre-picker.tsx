@@ -6,6 +6,7 @@ import {
   CARD,
   INK,
   MUTED,
+  ON_ACCENT,
 } from "@/constants/MaktabaPalette";
 import { CURATED_GENRES } from "@/lib/genres";
 
@@ -93,6 +94,6 @@ const styles = StyleSheet.create({
     color: INK,
   },
   chipTextActive: {
-    color: CARD,
+    color: ON_ACCENT,
   },
 });

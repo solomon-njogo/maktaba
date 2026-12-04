@@ -3,7 +3,7 @@ import { Pressable, StyleSheet } from 'react-native';
 import { usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ACCENT, CARD } from '@/constants/MaktabaPalette';
+import { ACCENT, ON_ACCENT } from '@/constants/MaktabaPalette';
 
 const TAB_BAR_HEIGHT = 52;
 
@@ -38,7 +38,7 @@ export function AddFab({ bottomOffset }: Props) {
           android: 'add',
           web: 'add',
         }}
-        tintColor={CARD}
+        tintColor={ON_ACCENT}
         size={28}
       />
     </Pressable>
