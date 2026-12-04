@@ -75,7 +75,18 @@ export default function RootLayout() {
         <Stack.Screen name="wishlist" options={{ title: 'Wishlist' }} />
         <Stack.Screen name="to-buy" options={{ title: 'Wishlist' }} />
         <Stack.Screen name="borrowed" options={{ title: 'Borrowed' }} />
-        <Stack.Screen name="books/[isbn]" options={{ title: 'Book' }} />
+        <Stack.Screen
+          name="books/[isbn]"
+          options={{
+            title: '',
+            headerShown: false,
+            presentation: 'formSheet',
+            sheetAllowedDetents: [0.58, 1],
+            sheetGrabberVisible: true,
+            sheetCornerRadius: 28,
+            contentStyle: { backgroundColor: Colors.light.background },
+          }}
+        />
         <Stack.Screen name="pending" options={{ title: 'Pending changes' }} />
         <Stack.Screen name="design-system" options={{ title: 'Design system' }} />
       </Stack>

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { BORDER, CARD, INK, MUTED, PAPER } from '@/constants/MaktabaPalette';
+import { BORDER, INK, MUTED, PAPER } from '@/constants/MaktabaPalette';
 
 type Props = {
   title: string;
@@ -41,7 +41,7 @@ export function BookRow({
         </View>
       )}
       <View style={styles.meta}>
-        <Text style={styles.title} numberOfLines={2}>
+        <Text style={styles.title} numberOfLines={1}>
           {title}
         </Text>
         {author ? (
@@ -65,30 +65,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    backgroundColor: CARD,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 12,
-    marginBottom: 10,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: BORDER,
   },
   pressed: {
-    opacity: 0.92,
+    opacity: 0.72,
   },
   cover: {
-    width: 48,
-    height: 72,
-    borderRadius: 6,
+    width: 40,
+    height: 40,
+    borderRadius: 8,
     backgroundColor: PAPER,
   },
   coverPlaceholder: {
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: BORDER,
   },
   coverPlaceholderText: {
-    fontSize: 9,
+    fontSize: 8,
     fontWeight: '600',
     color: MUTED,
     textTransform: 'uppercase',

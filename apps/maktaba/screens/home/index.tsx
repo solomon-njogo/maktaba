@@ -6,15 +6,16 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import { SymbolView } from 'expo-symbols';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useLibrary, usePendingQueue } from '@/components/library-provider';
 import { BookRow } from '@/components/ui/book-row';
 import { ScreenHeader } from '@/components/ui/screen-header';
-import { Section } from '@/components/ui/section';
 import {
   ACCENT,
   BORDER,
@@ -31,6 +32,7 @@ import {
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
   const router = useRouter();
   const { books, ready, syncNow } = useLibrary();
   const { status } = usePendingQueue();
@@ -38,6 +40,15 @@ export default function HomeScreen() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const pendingCount = status.pendingCount;
+
+  const coverWidth = Math.min(Math.round(windowWidth * 0.62), 280);
+  const coverHeight = Math.round(coverWidth * 1.52);
+  const carouselSidePad = Math.max(
+    20,
+    Math.round((windowWidth - coverWidth) / 2)
+  );
+  const coverGap = 18;
+  const snapInterval = coverWidth + coverGap;
 
   const readingBooks = useMemo(
     () => booksWithStatus(books, 'Reading'),
@@ -68,6 +79,10 @@ export default function HomeScreen() {
     });
   }
 
+  function openBook(isbn?: string | null) {
+    if (isbn) router.push(`/books/${isbn}`);
+  }
+
   const showSearchResults = searchOpen && query.trim().length > 0;
 
   return (
@@ -91,12 +106,33 @@ export default function HomeScreen() {
       }>
       <View style={styles.headerPad}>
         <ScreenHeader
-          title="Books"
+          title="Reading"
           searchOpen={searchOpen}
           searchQuery={query}
           searchPlaceholder="Search reading & next…"
           onToggleSearch={toggleSearch}
           onChangeQuery={setQuery}
+          trailing={
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Finished books"
+              hitSlop={12}
+              onPress={() => router.push('/done')}
+              style={({ pressed }) => [
+                styles.headerIcon,
+                pressed && styles.cardPressed,
+              ]}>
+              <SymbolView
+                name={{
+                  ios: 'checkmark',
+                  android: 'check',
+                  web: 'check',
+                }}
+                tintColor={ACCENT}
+                size={22}
+              />
+            </Pressable>
+          }
         />
       </View>
 
@@ -142,67 +178,89 @@ export default function HomeScreen() {
                 author={book.Author}
                 coverUrl={book.coverUrl ?? book.Thumbnail}
                 subtitle={book.Status}
-                onPress={() => {
-                  if (book.ISBN) router.push(`/books/${book.ISBN}`);
-                }}
+                onPress={() => openBook(book.ISBN)}
               />
             ))
           )}
         </View>
       ) : (
         <>
-          <Section title="Reading">
+          <View style={styles.heroBlock}>
             {!ready || (status.syncing && books.length === 0) ? (
               <Text style={[styles.empty, styles.sectionPad]}>
                 Loading your library…
               </Text>
             ) : readingBooks.length === 0 ? (
               <Text style={[styles.empty, styles.sectionPad]}>
-                No book in progress
+                No book in progress — start one from Read Later.
               </Text>
             ) : (
-              <View>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.carousel}>
-                  {readingBooks.map((book) => {
-                    const coverUri = book.coverUrl ?? book.Thumbnail;
-                    return (
-                      <Pressable
-                        key={book.ISBN ?? book.id ?? book.Title}
-                        accessibilityRole="button"
-                        onPress={() => {
-                          if (book.ISBN) router.push(`/books/${book.ISBN}`);
-                        }}
-                        style={({ pressed }) => [
-                          styles.coverCard,
-                          pressed && styles.cardPressed,
-                        ]}>
-                        {coverUri ? (
-                          <Image
-                            source={{ uri: coverUri }}
-                            style={styles.heroCover}
-                            resizeMode="cover"
-                          />
-                        ) : (
-                          <View style={[styles.heroCover, styles.coverPlaceholder]}>
-                            <Text style={styles.coverPlaceholderText}>Book</Text>
-                          </View>
-                        )}
-                        <Text style={styles.coverTitle} numberOfLines={2}>
-                          {book.Title}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-                <View style={styles.shelf} />
-              </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                decelerationRate="fast"
+                snapToInterval={snapInterval}
+                snapToAlignment="start"
+                disableIntervalMomentum
+                contentContainerStyle={{
+                  paddingHorizontal: carouselSidePad,
+                  gap: coverGap,
+                  paddingVertical: 8,
+                }}>
+                {readingBooks.map((book) => {
+                  const coverUri = book.coverUrl ?? book.Thumbnail;
+                  return (
+                    <Pressable
+                      key={book.ISBN ?? book.id ?? book.Title}
+                      accessibilityRole="button"
+                      accessibilityLabel={book.Title}
+                      onPress={() => openBook(book.ISBN)}
+                      style={({ pressed }) => [
+                        styles.coverCard,
+                        { width: coverWidth },
+                        pressed && styles.cardPressed,
+                      ]}>
+                      {coverUri ? (
+                        <Image
+                          source={{ uri: coverUri }}
+                          style={[
+                            styles.heroCover,
+                            { width: coverWidth, height: coverHeight },
+                          ]}
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <View
+                          style={[
+                            styles.heroCover,
+                            styles.coverPlaceholder,
+                            { width: coverWidth, height: coverHeight },
+                          ]}>
+                          <Text style={styles.coverPlaceholderText}>
+                            {book.Title}
+                          </Text>
+                        </View>
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
             )}
-          </Section>
+          </View>
 
-          <Section title="Next">
+          <View style={styles.readLater}>
+            <View style={styles.readLaterHeader}>
+              <SymbolView
+                name={{
+                  ios: 'list.bullet',
+                  android: 'format_list_bulleted',
+                  web: 'format_list_bulleted',
+                }}
+                tintColor={MUTED}
+                size={14}
+              />
+              <Text style={styles.readLaterTitle}>Read Later</Text>
+            </View>
             <View style={styles.listPad}>
               {nextBooks.length === 0 ? (
                 <Text style={styles.empty}>
@@ -215,14 +273,12 @@ export default function HomeScreen() {
                     title={book.Title}
                     author={book.Author || 'Unknown author'}
                     coverUrl={book.coverUrl ?? book.Thumbnail}
-                    onPress={() => {
-                      if (book.ISBN) router.push(`/books/${book.ISBN}`);
-                    }}
+                    onPress={() => openBook(book.ISBN)}
                   />
                 ))
               )}
             </View>
-          </Section>
+          </View>
         </>
       )}
     </ScrollView>
@@ -240,11 +296,39 @@ const styles = StyleSheet.create({
   headerPad: {
     paddingHorizontal: 20,
   },
+  headerIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   sectionPad: {
     paddingHorizontal: 20,
   },
   listPad: {
     paddingHorizontal: 20,
+  },
+  heroBlock: {
+    marginTop: 8,
+    marginBottom: 28,
+  },
+  readLater: {
+    marginTop: 4,
+  },
+  readLaterHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 20,
+    marginBottom: 4,
+  },
+  readLaterTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: MUTED,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
   },
   errorBanner: {
     backgroundColor: '#FDF5F5',
@@ -288,50 +372,30 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: MUTED,
   },
-  carousel: {
-    paddingHorizontal: 20,
-    gap: 14,
-    paddingBottom: 8,
-  },
   coverCard: {
-    width: 120,
+    // Soft floating cover shadow
+    shadowColor: '#000',
+    shadowOpacity: 0.18,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 8,
   },
   heroCover: {
-    width: 120,
-    height: 180,
-    borderRadius: 10,
+    borderRadius: 18,
     backgroundColor: CARD,
-    borderWidth: 1,
-    borderColor: BORDER,
   },
   coverPlaceholder: {
     alignItems: 'center',
     justifyContent: 'center',
+    padding: 20,
+    borderWidth: 1,
+    borderColor: BORDER,
   },
   coverPlaceholderText: {
-    fontSize: 11,
+    fontSize: 16,
     fontWeight: '600',
     color: MUTED,
-    textTransform: 'uppercase',
-  },
-  coverTitle: {
-    marginTop: 8,
-    fontSize: 13,
-    fontWeight: '600',
-    color: INK,
-    lineHeight: 17,
-  },
-  shelf: {
-    marginHorizontal: 20,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: BORDER,
-    marginTop: -2,
-    marginBottom: 4,
-    shadowColor: '#2C2416',
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
+    textAlign: 'center',
   },
   empty: {
     fontSize: 15,
@@ -339,6 +403,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   cardPressed: {
-    opacity: 0.92,
+    opacity: 0.9,
+    transform: [{ scale: 0.985 }],
   },
 });
