@@ -30,6 +30,7 @@ import {
   CARD,
   INK,
   MUTED,
+  ON_ACCENT,
   PAPER,
 } from '@/constants/MaktabaPalette';
 import {
@@ -780,7 +781,7 @@ export default function DiscoveryScreen() {
               (saving || alreadyOwned) && styles.primaryBtnDisabled,
             ]}>
             {saving ? (
-              <ActivityIndicator color={CARD} />
+              <ActivityIndicator color={ON_ACCENT} />
             ) : (
               <Text style={styles.primaryBtnText}>
                 Add to {STATUS_META['To-Buy'].label}
@@ -973,7 +974,7 @@ function CatalogRow({
               android: 'add',
               web: 'add',
             }}
-            tintColor={CARD}
+            tintColor={ON_ACCENT}
             size={18}
           />
         </Pressable>
@@ -1187,7 +1188,7 @@ const styles = StyleSheet.create({
     opacity: 0.55,
   },
   primaryBtnText: {
-    color: CARD,
+    color: ON_ACCENT,
     fontSize: 16,
     fontWeight: '700',
   },
