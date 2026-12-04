@@ -47,6 +47,8 @@ export interface GoogleBooksVolumeInfo {
   description?: string;
   publisher?: string;
   publishedDate?: string;
+  averageRating?: number;
+  ratingsCount?: number;
   industryIdentifiers?: Array<{
     type: string;
     identifier: string;
@@ -129,10 +131,66 @@ export interface CatalogSearchCandidate {
   sources: CatalogProviderId[];
   openLibraryWorkKey?: string;
   missingFields: MissingCatalogField[];
+  averageRating?: number;
+  ratingsCount?: number;
+  readingLogCount?: number;
+  editionCount?: number;
 }
 
 export interface CatalogSearchResponse {
   query: string;
   results: CatalogSearchCandidate[];
   providersUsed: CatalogProviderId[];
+}
+
+export interface DiscoveryLibrarySeed {
+  isbn?: string;
+  title: string;
+  author?: string;
+  genre?: string;
+  status: BookStatus;
+  startDate?: string;
+  endDate?: string;
+  dateAdded?: string;
+}
+
+export type DiscoveryReasonKind =
+  | "author"
+  | "genre"
+  | "adjacent-genre"
+  | "trending"
+  | "popular";
+
+export interface DiscoveryRecommendation extends CatalogSearchCandidate {
+  score: number;
+  popularityScore: number;
+  affinityScore: number;
+  reason: string;
+  reasonKind: DiscoveryReasonKind;
+  matchedGenre?: string;
+  matchedAuthor?: string;
+}
+
+export interface DiscoveryTasteSummary {
+  totalBooks: number;
+  topGenres: Array<{ genre: string; weight: number; count: number }>;
+  topAuthors: Array<{ author: string; weight: number; count: number }>;
+  adjacentGenres: string[];
+  mode: "personalized" | "cold-start";
+}
+
+export interface DiscoveryRequest {
+  books?: DiscoveryLibrarySeed[];
+  limit?: number;
+  popularLimit?: number;
+  refreshSeed?: number;
+}
+
+export interface DiscoveryResponse {
+  recommendations: DiscoveryRecommendation[];
+  popular: DiscoveryRecommendation[];
+  suggestedGenres: string[];
+  profile: DiscoveryTasteSummary;
+  providersUsed: CatalogProviderId[];
+  generatedAt: string;
 }

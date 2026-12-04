@@ -2,6 +2,8 @@ import type {
   BookCreatePayload,
   BookStatus,
   BookUpdatePayload,
+  DiscoveryRequest,
+  DiscoveryResponse,
   FormattedBookResponse,
 } from "@/types/books"
 
@@ -183,6 +185,21 @@ export function listBooks(filters: ListBooksFilters = {}) {
 export function lookupBook(isbn: string) {
   return request<FormattedBookResponse>(
     `/api/books/lookup/${encodeURIComponent(isbn)}`
+  )
+}
+
+export function fetchDiscovery(
+  payload: DiscoveryRequest = {},
+  signal?: AbortSignal
+) {
+  return request<DiscoveryResponse>(
+    "/api/books/discover",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+      ...(signal ? { signal } : {}),
+    },
+    CATALOG_BUDGET_MS
   )
 }
 

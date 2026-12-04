@@ -1,5 +1,13 @@
 import type { ReactNode } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 
 import { BORDER, CARD, INK, MUTED, PAPER } from '@/constants/MaktabaPalette';
 
@@ -10,6 +18,7 @@ type Props = {
   onPress?: () => void;
   trailing?: ReactNode;
   subtitle?: string;
+  style?: StyleProp<ViewStyle>;
 };
 
 export function BookRow({
@@ -19,16 +28,10 @@ export function BookRow({
   onPress,
   trailing,
   subtitle,
+  style,
 }: Props) {
-  return (
-    <Pressable
-      accessibilityRole={onPress ? 'button' : undefined}
-      disabled={!onPress}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.row,
-        pressed && onPress ? styles.pressed : null,
-      ]}>
+  const body = (
+    <>
       {coverUrl ? (
         <Image
           source={{ uri: coverUrl }}
@@ -55,8 +58,28 @@ export function BookRow({
           </Text>
         ) : null}
       </View>
+    </>
+  );
+
+  if (!onPress) {
+    return (
+      <View style={[styles.row, style]} accessible={false}>
+        <View style={styles.main}>{body}</View>
+        {trailing}
+      </View>
+    );
+  }
+
+  return (
+    <View style={[styles.row, style]}>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onPress}
+        style={({ pressed }) => [styles.main, pressed && styles.pressed]}>
+        {body}
+      </Pressable>
       {trailing}
-    </Pressable>
+    </View>
   );
 }
 
@@ -64,13 +87,20 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 4,
     backgroundColor: CARD,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: BORDER,
     padding: 12,
     marginBottom: 10,
+  },
+  main: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    minWidth: 0,
   },
   pressed: {
     opacity: 0.92,

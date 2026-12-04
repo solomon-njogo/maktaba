@@ -15,6 +15,10 @@ import { SymbolView } from 'expo-symbols';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import {
+  DiscoveryBookModal,
+  type DiscoverySelectableBook,
+} from '@/components/discovery-book-modal';
 import { useLibrary } from '@/components/library-provider';
 import { BookRow } from '@/components/ui/book-row';
 import { CoverStack } from '@/components/ui/cover-stack';
@@ -31,17 +35,112 @@ import {
 import {
   ApiError,
   enrichCatalogCandidate,
+  fetchDiscovery,
   searchCatalog,
 } from '@/lib/api/books';
+import {
+  buildExclusionIndex,
+  buildRetrievalPlan,
+  buildTasteProfile,
+  isBookInLibrary,
+  rankDiscoveryCandidates,
+  toTasteSummary,
+  type DiscoveryCandidateInput,
+} from '@/lib/discovery-engine';
 import { CURATED_GENRES } from '@/lib/genres';
 import { cleanIsbnString, isCompleteIsbn } from '@/lib/isbn';
 import { createLocalBook } from '@/lib/offline/books-repository';
-import { coverSources, groupBooksByGenre, topLibraryGenres } from '@/lib/shelf';
-import { STATUS_META } from '@/lib/status';
-import type { CatalogSearchCandidate } from '@/types/books';
+import { coverSources, groupBooksByGenre } from '@/lib/shelf';
+import { localToday, STATUS_META } from '@/lib/status';
+import type {
+  BookStatus,
+  CatalogSearchCandidate,
+  DiscoveryLibrarySeed,
+  DiscoveryRecommendation,
+  DiscoveryResponse,
+  DiscoveryTasteSummary,
+} from '@/types/books';
 
-const POPULAR_LISTS = CURATED_GENRES.slice(0, 8);
-const FALLBACK_POPULAR_QUERY = 'fiction bestseller';
+function cleanClientDescription(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const text = raw
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/p>/gi, '\n\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/^\s*\[\d+\]:\s*\S+.*$/gm, '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\[([^\]]+)\]\[\d+\]/g, '$1')
+    .replace(/^\s*[-_*]{3,}\s*$/gm, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/(^|\s)\*([^*\n]+)\*(?=\s|[.,!?;:]|$)/g, '$1$2')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+  return text || undefined;
+}
+
+async function fetchClientOpenLibrarySynopsis(
+  candidate: CatalogSearchCandidate,
+  signal: AbortSignal
+): Promise<string | undefined> {
+  const extractDesc = (data: { description?: string | { value?: string } }) =>
+    cleanClientDescription(
+      typeof data.description === 'string'
+        ? data.description
+        : data.description?.value
+    );
+
+  try {
+    let workKey = candidate.openLibraryWorkKey;
+    const isbn = candidateIsbn(candidate);
+
+    if (!workKey && isbn) {
+      const edRes = await fetch(
+        `https://openlibrary.org/isbn/${encodeURIComponent(isbn)}.json`,
+        { signal, headers: { Accept: 'application/json' } }
+      );
+      if (edRes.ok) {
+        const ed = (await edRes.json()) as {
+          description?: string | { value?: string };
+          works?: Array<{ key?: string }>;
+        };
+        const edDesc = extractDesc(ed);
+        workKey = ed.works?.find((w) =>
+          Boolean(w.key && /^\/works\/OL[0-9]+W$/.test(w.key))
+        )?.key;
+        if (edDesc && !workKey) return edDesc;
+      }
+    }
+
+    if (workKey && /^\/works\/OL[0-9]+W$/.test(workKey)) {
+      const workRes = await fetch(`https://openlibrary.org${workKey}.json`, {
+        signal,
+        headers: { Accept: 'application/json' },
+      });
+      if (workRes.ok) {
+        const work = (await workRes.json()) as {
+          description?: string | { value?: string };
+        };
+        const workDesc = extractDesc(work);
+        if (workDesc) return workDesc;
+      }
+    }
+  } catch {
+    // Non-fatal fallback
+  }
+  return undefined;
+}
+
+const STATUS_ROUTES: Record<BookStatus, '/wishlist' | '/tbr' | '/reading' | '/done'> = {
+  'To-Buy': '/wishlist',
+  TBR: '/tbr',
+  Reading: '/reading',
+  Done: '/done',
+};
 
 function candidateKey(c: CatalogSearchCandidate) {
   return c.id || c.isbn13 || c.isbn || c.title;
@@ -51,10 +150,99 @@ function candidateIsbn(candidate: CatalogSearchCandidate) {
   return candidate.isbn13 || candidate.isbn || candidate.isbn10 || '';
 }
 
+function formatTasteContext(profile: DiscoveryTasteSummary | null): string | null {
+  if (!profile || profile.mode !== 'personalized') return null;
+  const genreNames = profile.topGenres.slice(0, 3).map((g) => g.genre);
+  if (genreNames.length === 1) {
+    return `Based on your ${genreNames[0]} books and popular reads`;
+  }
+  if (genreNames.length === 2) {
+    return `Based on your ${genreNames[0]} & ${genreNames[1]} books`;
+  }
+  if (genreNames.length >= 3) {
+    return `Based on ${genreNames[0]}, ${genreNames[1]} & ${genreNames[2]}`;
+  }
+  const authorNames = profile.topAuthors.slice(0, 2).map((a) => a.author);
+  if (authorNames.length > 0) {
+    return `Based on ${authorNames.join(' & ')} on your shelf`;
+  }
+  return 'Tailored to your library';
+}
+
+async function runClientFallbackDiscovery(
+  seeds: DiscoveryLibrarySeed[],
+  refreshSeed: number,
+  signal: AbortSignal
+): Promise<DiscoveryResponse> {
+  const profile = buildTasteProfile(seeds);
+  const exclusionIndex = buildExclusionIndex(seeds);
+  const plan = buildRetrievalPlan(profile, refreshSeed);
+
+  type QueryTask = {
+    query: string;
+    limit: number;
+    tag: Omit<DiscoveryCandidateInput, 'candidate'>;
+  };
+
+  const tasks: QueryTask[] = [];
+  for (const g of plan.genres.slice(0, 2)) {
+    tasks.push({ query: g.catalogQuery, limit: 10, tag: { seedGenre: g.genre } });
+  }
+  for (const author of plan.authors.slice(0, 2)) {
+    tasks.push({ query: author, limit: 8, tag: { seedAuthor: author } });
+  }
+  if (plan.adjacentGenre) {
+    tasks.push({
+      query: plan.adjacentGenre.catalogQuery,
+      limit: 8,
+      tag: { seedAdjacentGenre: plan.adjacentGenre.genre },
+    });
+  }
+  for (const pop of plan.popularGenres.slice(0, 1)) {
+    tasks.push({
+      query: pop.catalogQuery,
+      limit: 10,
+      tag: { inPopularPool: true, seedGenre: pop.genre },
+    });
+  }
+
+  const settled = await Promise.allSettled(
+    tasks.map(async (task) => {
+      const res = await searchCatalog(task.query, task.limit, signal);
+      return { res, tag: task.tag };
+    })
+  );
+
+  const inputs: DiscoveryCandidateInput[] = [];
+  const providers = new Set<DiscoveryResponse['providersUsed'][number]>();
+  for (const item of settled) {
+    if (item.status !== 'fulfilled') continue;
+    for (const p of item.value.res.providersUsed) providers.add(p);
+    for (const candidate of item.value.res.results) {
+      inputs.push({ candidate, ...item.value.tag });
+    }
+  }
+
+  const ranked = rankDiscoveryCandidates(inputs, profile, exclusionIndex, {
+    limit: 10,
+    popularLimit: 8,
+    refreshSeed,
+  });
+
+  return {
+    recommendations: ranked.recommendations,
+    popular: ranked.popular,
+    suggestedGenres: profile.suggestedGenres,
+    profile: toTasteSummary(profile),
+    providersUsed: [...providers],
+    generatedAt: new Date().toISOString(),
+  };
+}
+
 export default function DiscoveryScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { books, refresh } = useLibrary();
+  const { books, ready, refresh } = useLibrary();
   const [searchOpen, setSearchOpen] = useState(true);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -62,27 +250,113 @@ export default function DiscoveryScreen() {
   const [searchResults, setSearchResults] = useState<CatalogSearchCandidate[]>(
     []
   );
-  const [popular, setPopular] = useState<CatalogSearchCandidate[]>([]);
+  const [popular, setPopular] = useState<DiscoveryRecommendation[]>([]);
   const [recommendations, setRecommendations] = useState<
-    CatalogSearchCandidate[]
+    DiscoveryRecommendation[]
   >([]);
+  const [suggestedGenres, setSuggestedGenres] = useState<string[]>(
+    CURATED_GENRES.slice(0, 8)
+  );
+  const [tasteProfile, setTasteProfile] =
+    useState<DiscoveryTasteSummary | null>(null);
+  const [refreshSeed, setRefreshSeed] = useState(0);
   const [loadingBrowse, setLoadingBrowse] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [selected, setSelected] = useState<CatalogSearchCandidate | null>(null);
+  const [selected, setSelected] = useState<DiscoverySelectableBook | null>(
+    null
+  );
   const [editIsbn, setEditIsbn] = useState('');
   const [enriching, setEnriching] = useState(false);
   const [saving, setSaving] = useState(false);
-  const abortRef = useRef<AbortController | null>(null);
+  const browseAbortRef = useRef<AbortController | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const enrichAbortRef = useRef<AbortController | null>(null);
 
-  const userGenres = useMemo(() => topLibraryGenres(books, 3), [books]);
-  const userGenreKey = userGenres.join('|');
+  const activeBooks = useMemo(
+    () => books.filter((book) => !book.deleted),
+    [books]
+  );
+
+  const librarySeeds = useMemo<DiscoveryLibrarySeed[]>(
+    () =>
+      activeBooks.map((book) => ({
+        isbn: book.ISBN,
+        title: book.Title,
+        author: book.Author,
+        genre: book.Genre,
+        status: book.Status,
+        startDate: book.StartDate,
+        endDate: book.EndDate,
+        dateAdded: book.DateAdded,
+      })),
+    [activeBooks]
+  );
+
+  const librarySeedsRef = useRef(librarySeeds);
+  librarySeedsRef.current = librarySeeds;
+
+  const localTasteProfile = useMemo(
+    () => buildTasteProfile(librarySeeds),
+    [librarySeeds]
+  );
+
+  const exclusionIndex = useMemo(
+    () => buildExclusionIndex(librarySeeds),
+    [librarySeeds]
+  );
+
+  // Re-fetch discovery automatically when top library taste signals change,
+  // not on every single inline Wishlist save.
+  const tasteKey = useMemo(() => {
+    const topGenres = localTasteProfile.genres
+      .slice(0, 3)
+      .map((g) => g.genre)
+      .join(',');
+    const topAuthors = localTasteProfile.authors
+      .slice(0, 3)
+      .map((a) => a.normalizedKey)
+      .join(',');
+    return `${localTasteProfile.mode}|${topGenres}|${topAuthors}`;
+  }, [localTasteProfile]);
+
   const localByGenre = useMemo(() => {
-    const map = new Map<string, ReturnType<typeof coverSources>>();
-    for (const group of groupBooksByGenre(books)) {
-      map.set(group.name, coverSources(group.books));
+    const map = new Map<
+      string,
+      { covers: ReturnType<typeof coverSources>; count: number }
+    >();
+    for (const group of groupBooksByGenre(activeBooks)) {
+      map.set(group.name, {
+        covers: coverSources(group.books),
+        count: group.books.length,
+      });
     }
     return map;
-  }, [books]);
+  }, [activeBooks]);
+
+  const adjacentSourceByGenre = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const adj of localTasteProfile.adjacentGenres) {
+      map.set(adj.genre, adj.sourceGenre);
+    }
+    return map;
+  }, [localTasteProfile]);
+
+  // Immediately hide any recommendation/popular book once added to library or wishlist.
+  const visibleRecommendations = useMemo(
+    () =>
+      recommendations.filter(
+        (candidate) => !isBookInLibrary(candidate, exclusionIndex)
+      ),
+    [recommendations, exclusionIndex]
+  );
+
+  const visiblePopular = useMemo(
+    () =>
+      popular.filter(
+        (candidate) => !isBookInLibrary(candidate, exclusionIndex)
+      ),
+    [popular, exclusionIndex]
+  );
 
   const cleanedEditIsbn = useMemo(
     () => cleanIsbnString(editIsbn),
@@ -92,47 +366,71 @@ export default function DiscoveryScreen() {
     if (!selected) return undefined;
     const isbn = cleanedEditIsbn || candidateIsbn(selected);
     if (!isbn) return undefined;
-    return books.find((book) => !book.deleted && book.ISBN === isbn);
-  }, [books, selected, cleanedEditIsbn]);
+    return activeBooks.find((book) => book.ISBN === isbn);
+  }, [activeBooks, selected, cleanedEditIsbn]);
 
-  const loadBrowse = useCallback(async () => {
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    const genres = userGenreKey ? userGenreKey.split('|') : [];
+  const loadBrowse = useCallback(
+    async (seedOverride?: number) => {
+      browseAbortRef.current?.abort();
+      const controller = new AbortController();
+      browseAbortRef.current = controller;
 
-    setLoadingBrowse(true);
-    setSearchError(null);
-    try {
-      const popularQuery = genres[0]
-        ? `${genres[0]} novel`
-        : FALLBACK_POPULAR_QUERY;
-      const popularRes = await searchCatalog(popularQuery, 8, controller.signal);
-      setPopular(popularRes.results);
+      const effectiveSeed = seedOverride ?? refreshSeed;
+      const seeds = librarySeedsRef.current;
 
-      if (genres.length > 0) {
-        const recQuery = genres.slice(0, 2).join(' ');
-        const recRes = await searchCatalog(recQuery, 8, controller.signal);
-        const popularIds = new Set(popularRes.results.map(candidateKey));
-        setRecommendations(
-          recRes.results.filter((r) => !popularIds.has(candidateKey(r)))
-        );
-      } else {
-        setRecommendations([]);
-      }
-    } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') return;
-      setSearchError(
-        error instanceof ApiError
-          ? error.message
-          : error instanceof Error
+      setLoadingBrowse(true);
+      setSearchError(null);
+      try {
+        let response: DiscoveryResponse;
+        try {
+          response = await fetchDiscovery(
+            {
+              books: seeds,
+              limit: 10,
+              popularLimit: 8,
+              refreshSeed: effectiveSeed,
+            },
+            controller.signal
+          );
+        } catch (error) {
+          if (
+            error instanceof ApiError &&
+            (error.status === 404 || error.status === 405)
+          ) {
+            response = await runClientFallbackDiscovery(
+              seeds,
+              effectiveSeed,
+              controller.signal
+            );
+          } else {
+            throw error;
+          }
+        }
+
+        if (controller.signal.aborted) return;
+        setRecommendations(response.recommendations);
+        setPopular(response.popular);
+        setTasteProfile(response.profile);
+        if (response.suggestedGenres.length > 0) {
+          setSuggestedGenres(response.suggestedGenres.slice(0, 8));
+        }
+      } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') return;
+        setSearchError(
+          error instanceof ApiError
             ? error.message
-            : 'Could not load discovery.'
-      );
-    } finally {
-      setLoadingBrowse(false);
-    }
-  }, [userGenreKey]);
+            : error instanceof Error
+              ? error.message
+              : 'Could not load discovery.'
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoadingBrowse(false);
+        }
+      }
+    },
+    [refreshSeed]
+  );
 
   const runSearch = useCallback(async (raw: string) => {
     const q = raw.trim();
@@ -142,15 +440,16 @@ export default function DiscoveryScreen() {
       return;
     }
 
-    abortRef.current?.abort();
+    searchAbortRef.current?.abort();
     const controller = new AbortController();
-    abortRef.current = controller;
+    searchAbortRef.current = controller;
 
     setSearching(true);
     setSearchError(null);
     setSelected(null);
     try {
       const response = await searchCatalog(q, 16, controller.signal);
+      if (controller.signal.aborted) return;
       setSearchResults(response.results);
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') return;
@@ -163,14 +462,17 @@ export default function DiscoveryScreen() {
       );
       setSearchResults([]);
     } finally {
-      setSearching(false);
+      if (!controller.signal.aborted) {
+        setSearching(false);
+      }
     }
   }, []);
 
   useEffect(() => {
+    if (!ready) return;
     void loadBrowse();
-    return () => abortRef.current?.abort();
-  }, [loadBrowse]);
+    return () => browseAbortRef.current?.abort();
+  }, [ready, tasteKey, loadBrowse]);
 
   useEffect(() => {
     if (!searchOpen) return;
@@ -184,6 +486,14 @@ export default function DiscoveryScreen() {
     }, 350);
     return () => clearTimeout(timer);
   }, [query, searchOpen, runSearch]);
+
+  useEffect(() => {
+    return () => {
+      browseAbortRef.current?.abort();
+      searchAbortRef.current?.abort();
+      enrichAbortRef.current?.abort();
+    };
+  }, []);
 
   function toggleSearch() {
     setSearchOpen((open) => {
@@ -204,45 +514,101 @@ export default function DiscoveryScreen() {
     void runSearch(genre);
   }
 
-  async function selectCandidate(candidate: CatalogSearchCandidate) {
+  function triggerFreshPicks() {
+    const nextSeed = refreshSeed + 1;
+    setRefreshSeed(nextSeed);
+    return loadBrowse(nextSeed);
+  }
+
+  function closeSelected() {
+    enrichAbortRef.current?.abort();
+    setEnriching(false);
+    setSelected(null);
+  }
+
+  async function selectCandidate(candidate: DiscoverySelectableBook) {
+    enrichAbortRef.current?.abort();
+    const controller = new AbortController();
+    enrichAbortRef.current = controller;
+
     setSelected(candidate);
     setEditIsbn(candidateIsbn(candidate));
 
-    if (candidate.missingFields.length === 0) return;
+    const needsEnrich =
+      !candidate.description ||
+      !candidate.coverUrl ||
+      !candidate.genre ||
+      !candidateIsbn(candidate) ||
+      candidate.missingFields.length > 0;
+
+    if (!needsEnrich) {
+      setEnriching(false);
+      return;
+    }
 
     setEnriching(true);
     try {
-      const enriched = await enrichCatalogCandidate(candidate);
+      let enriched: CatalogSearchCandidate = candidate;
+      try {
+        enriched = await enrichCatalogCandidate(candidate, controller.signal);
+      } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') return;
+        // Fall through to lightweight client synopsis lookup
+      }
+
+      if (controller.signal.aborted) return;
+
+      if (!enriched.description) {
+        const fallbackDesc = await fetchClientOpenLibrarySynopsis(
+          enriched,
+          controller.signal
+        );
+        if (controller.signal.aborted) return;
+        if (fallbackDesc) {
+          enriched = {
+            ...enriched,
+            description: fallbackDesc,
+            missingFields: enriched.missingFields.filter(
+              (f) => f !== 'description'
+            ),
+          };
+        }
+      }
+
       setSelected((current) =>
         current && candidateKey(current) === candidateKey(candidate)
-          ? enriched
+          ? { ...enriched, reason: current.reason }
           : current
       );
       setEditIsbn((prev) => prev || candidateIsbn(enriched));
-    } catch {
-      // Non-fatal: user can still add with Stage-1 metadata.
     } finally {
-      setEnriching(false);
+      if (!controller.signal.aborted) {
+        setEnriching(false);
+      }
     }
   }
 
-  async function addSelectedToWishlist() {
+  async function saveSelectedWithStatus(status: BookStatus) {
     if (!selected) return;
 
     const isbn = cleanedEditIsbn || candidateIsbn(selected);
     if (!isbn || !isCompleteIsbn(isbn)) {
       Alert.alert(
         'ISBN required',
-        'Every book in Maktaba needs an ISBN-10 or ISBN-13 before it can join Wishlist.'
+        `Every book in Maktaba needs an ISBN-10 or ISBN-13 before it can join ${STATUS_META[status].label}.`
       );
       return;
     }
 
-    if (books.some((book) => !book.deleted && book.ISBN === isbn)) {
-      Alert.alert('Already in library', `ISBN ${isbn} is already in your library.`);
+    if (activeBooks.some((book) => book.ISBN === isbn)) {
+      Alert.alert(
+        'Already in library',
+        `ISBN ${isbn} is already in your library.`
+      );
       return;
     }
 
+    const today = localToday();
     setSaving(true);
     try {
       await createLocalBook(isbn, {
@@ -251,18 +617,20 @@ export default function DiscoveryScreen() {
         Genre: selected.genre,
         Description: selected.description,
         Thumbnail: selected.coverUrl,
-        Status: 'To-Buy',
+        Status: status,
+        ...(status === 'Reading' ? { StartDate: today } : {}),
+        ...(status === 'Done' ? { EndDate: today } : {}),
       });
       await refresh();
       const title = selected.title;
-      setSelected(null);
+      closeSelected();
       Alert.alert(
         'Saved',
-        `“${title}” added to ${STATUS_META['To-Buy'].label}.`,
+        `“${title}” added to ${STATUS_META[status].label}.`,
         [
           {
-            text: 'View wishlist',
-            onPress: () => router.push('/wishlist'),
+            text: `View ${STATUS_META[status].label}`,
+            onPress: () => router.push(STATUS_ROUTES[status]),
           },
           { text: 'OK', style: 'cancel' },
         ]
@@ -282,6 +650,10 @@ export default function DiscoveryScreen() {
   }
 
   const showSearchMode = searchOpen && query.trim().length > 0;
+  const tasteContext = useMemo(
+    () => formatTasteContext(tasteProfile),
+    [tasteProfile]
+  );
 
   return (
     <ScrollView
@@ -296,9 +668,10 @@ export default function DiscoveryScreen() {
           refreshing={refreshing}
           onRefresh={() => {
             setRefreshing(true);
-            void (showSearchMode ? runSearch(query) : loadBrowse()).finally(
-              () => setRefreshing(false)
-            );
+            const task = showSearchMode
+              ? runSearch(query)
+              : triggerFreshPicks();
+            void task.finally(() => setRefreshing(false));
           }}
           tintColor={ACCENT}
           colors={[ACCENT]}
@@ -356,6 +729,9 @@ export default function DiscoveryScreen() {
               {selected.genre ? (
                 <Text style={styles.mutedSmall}>{selected.genre}</Text>
               ) : null}
+              {selected.reason ? (
+                <Text style={styles.reasonTag}>{selected.reason}</Text>
+              ) : null}
               {enriching ? (
                 <View style={styles.enrichRow}>
                   <ActivityIndicator size="small" color={ACCENT} />
@@ -364,6 +740,12 @@ export default function DiscoveryScreen() {
               ) : null}
             </View>
           </View>
+
+          {selected.description ? (
+            <Text style={styles.descriptionPreview} numberOfLines={4}>
+              {selected.description}
+            </Text>
+          ) : null}
 
           <Text style={styles.fieldLabel}>ISBN</Text>
           <TextInput
@@ -431,7 +813,7 @@ export default function DiscoveryScreen() {
           {loadingBrowse ? (
             <View style={styles.inlineLoading}>
               <ActivityIndicator color={ACCENT} />
-              <Text style={styles.muted}>Finding books…</Text>
+              <Text style={styles.muted}>Finding books for your shelf…</Text>
             </View>
           ) : null}
 
@@ -444,13 +826,32 @@ export default function DiscoveryScreen() {
             </Pressable>
           ) : null}
 
-          {popular.length > 0 ? (
-            <Section title="Popular books">
+          {visibleRecommendations.length > 0 ? (
+            <Section
+              title={
+                tasteProfile?.mode === 'personalized'
+                  ? 'Recommended for you'
+                  : 'Top picks'
+              }
+              trailing={
+                <Pressable
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  onPress={() => void triggerFreshPicks()}>
+                  <Text style={styles.linkText}>Refresh</Text>
+                </Pressable>
+              }>
+              {tasteContext ? (
+                <Text style={[styles.sectionContext, styles.pad]}>
+                  {tasteContext}
+                </Text>
+              ) : null}
               <View style={styles.pad}>
-                {popular.map((candidate) => (
+                {visibleRecommendations.map((candidate) => (
                   <CatalogRow
                     key={candidateKey(candidate)}
                     candidate={candidate}
+                    reason={candidate.reason}
                     onAdd={() => void selectCandidate(candidate)}
                     onPress={() => void selectCandidate(candidate)}
                   />
@@ -459,10 +860,34 @@ export default function DiscoveryScreen() {
             </Section>
           ) : null}
 
-          <Section title="Popular lists">
+          {visiblePopular.length > 0 ? (
+            <Section title="Popular books">
+              <View style={styles.pad}>
+                {visiblePopular.map((candidate) => (
+                  <CatalogRow
+                    key={candidateKey(candidate)}
+                    candidate={candidate}
+                    reason={candidate.reason}
+                    onAdd={() => void selectCandidate(candidate)}
+                    onPress={() => void selectCandidate(candidate)}
+                  />
+                ))}
+              </View>
+            </Section>
+          ) : null}
+
+          <Section title="Explore genres">
             <View style={styles.pad}>
-              {POPULAR_LISTS.map((genre) => {
-                const covers = localByGenre.get(genre) ?? [];
+              {suggestedGenres.map((genre) => {
+                const local = localByGenre.get(genre);
+                const covers = local?.covers ?? [];
+                const relatedFrom = adjacentSourceByGenre.get(genre);
+                const hint = local
+                  ? `${local.count} ${local.count === 1 ? 'book' : 'books'} on your shelf`
+                  : relatedFrom
+                    ? `Related to ${relatedFrom}`
+                    : 'Browse catalog';
+
                 return (
                   <Pressable
                     key={genre}
@@ -483,7 +908,7 @@ export default function DiscoveryScreen() {
                     />
                     <View style={styles.listMeta}>
                       <Text style={styles.listName}>{genre}</Text>
-                      <Text style={styles.listHint}>Browse catalog</Text>
+                      <Text style={styles.listHint}>{hint}</Text>
                     </View>
                     <SymbolView
                       name={{
@@ -499,21 +924,6 @@ export default function DiscoveryScreen() {
               })}
             </View>
           </Section>
-
-          {recommendations.length > 0 ? (
-            <Section title="Recommendations">
-              <View style={styles.pad}>
-                {recommendations.map((candidate) => (
-                  <CatalogRow
-                    key={candidateKey(candidate)}
-                    candidate={candidate}
-                    onAdd={() => void selectCandidate(candidate)}
-                    onPress={() => void selectCandidate(candidate)}
-                  />
-                ))}
-              </View>
-            </Section>
-          ) : null}
         </>
       )}
     </ScrollView>
@@ -522,17 +932,26 @@ export default function DiscoveryScreen() {
 
 function CatalogRow({
   candidate,
+  reason,
   onAdd,
   onPress,
 }: {
   candidate: CatalogSearchCandidate;
+  reason?: string;
   onAdd: () => void;
   onPress: () => void;
 }) {
   const isbn = candidateIsbn(candidate);
-  const subtitle = [isbn ? `ISBN ${isbn}` : null, candidate.genre]
-    .filter(Boolean)
-    .join(' · ');
+  const ratingText =
+    typeof candidate.averageRating === 'number' && candidate.averageRating > 0
+      ? `${candidate.averageRating.toFixed(1)}★`
+      : null;
+
+  const subtitle = reason
+    ? [reason, ratingText].filter(Boolean).join(' · ')
+    : [isbn ? `ISBN ${isbn}` : null, candidate.genre, ratingText]
+        .filter(Boolean)
+        .join(' · ');
 
   return (
     <BookRow
@@ -579,6 +998,13 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: 28,
   },
+  sectionContext: {
+    fontSize: 13,
+    color: MUTED,
+    marginTop: -8,
+    marginBottom: 12,
+    lineHeight: 18,
+  },
   muted: {
     fontSize: 15,
     color: MUTED,
@@ -588,6 +1014,17 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: MUTED,
     lineHeight: 18,
+  },
+  reasonTag: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: ACCENT,
+    marginTop: 2,
+  },
+  descriptionPreview: {
+    fontSize: 14,
+    color: MUTED,
+    lineHeight: 20,
   },
   error: {
     fontSize: 14,
