@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Image,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -17,10 +16,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   ACCENT,
+  ACCENT_SOFT,
   BORDER,
   CARD,
   INK,
   MUTED,
+  ON_ACCENT,
   PAPER,
 } from '@/constants/MaktabaPalette';
 import { cleanIsbnString, isCompleteIsbn } from '@/lib/isbn';
@@ -153,16 +154,12 @@ export function DiscoveryBookModal({
       .join(' · ');
   }, [book]);
 
+  if (!book) return null;
+
   return (
-    <Modal
-      visible={Boolean(book)}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={styles.modalRoot}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        {book ? (
           <ScrollView
             style={styles.scroll}
             contentContainerStyle={{
@@ -244,7 +241,7 @@ export function DiscoveryBookModal({
                       ]}>
                       <SymbolView
                         name={tab.icon as never}
-                        tintColor={active ? CARD : INK}
+                        tintColor={active ? ON_ACCENT : INK}
                         size={17}
                       />
                       <Text
@@ -383,7 +380,7 @@ export function DiscoveryBookModal({
                       saving && styles.primaryBtnDisabled,
                     ]}>
                     {saving ? (
-                      <ActivityIndicator color={CARD} />
+                      <ActivityIndicator color={ON_ACCENT} />
                     ) : (
                       <Text style={styles.primaryBtnText}>
                         {saveCtaLabel(targetStatus)}
@@ -394,25 +391,23 @@ export function DiscoveryBookModal({
               )}
             </View>
           </ScrollView>
-        ) : null}
       </KeyboardAvoidingView>
-    </Modal>
   );
 }
 
 const styles = StyleSheet.create({
   modalRoot: {
     flex: 1,
-    backgroundColor: CARD,
+    backgroundColor: PAPER,
   },
   scroll: {
     flex: 1,
-    backgroundColor: CARD,
+    backgroundColor: PAPER,
   },
   heroWrap: {
     width: '100%',
     height: 360,
-    backgroundColor: PAPER,
+    backgroundColor: CARD,
     position: 'relative',
     overflow: 'hidden',
   },
@@ -426,7 +421,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 32,
     gap: 10,
-    backgroundColor: PAPER,
+    backgroundColor: CARD,
     borderBottomWidth: 1,
     borderBottomColor: BORDER,
   },
@@ -447,12 +442,12 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(255, 253, 248, 0.92)',
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
     borderWidth: 1,
     borderColor: BORDER,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#2C2416',
+    shadowColor: '#000000',
     shadowOpacity: 0.12,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
@@ -462,12 +457,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
     paddingTop: 20,
     gap: 20,
-    backgroundColor: CARD,
+    backgroundColor: PAPER,
   },
   pillBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: PAPER,
+    backgroundColor: CARD,
     borderRadius: 20,
     borderWidth: 1,
     borderColor: BORDER,
@@ -494,7 +489,7 @@ const styles = StyleSheet.create({
     color: INK,
   },
   pillLabelActive: {
-    color: CARD,
+    color: ON_ACCENT,
   },
   titleBlock: {
     gap: 4,
@@ -519,10 +514,8 @@ const styles = StyleSheet.create({
   reasonPill: {
     alignSelf: 'flex-start',
     marginTop: 6,
-    backgroundColor: PAPER,
+    backgroundColor: ACCENT_SOFT,
     borderRadius: 999,
-    borderWidth: 1,
-    borderColor: BORDER,
     paddingHorizontal: 10,
     paddingVertical: 4,
   },
@@ -603,7 +596,7 @@ const styles = StyleSheet.create({
     color: ACCENT,
   },
   input: {
-    backgroundColor: PAPER,
+    backgroundColor: CARD,
     borderWidth: 1,
     borderColor: BORDER,
     borderRadius: 12,
@@ -613,7 +606,7 @@ const styles = StyleSheet.create({
     color: INK,
   },
   noticeBanner: {
-    backgroundColor: PAPER,
+    backgroundColor: CARD,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: BORDER,
@@ -636,7 +629,7 @@ const styles = StyleSheet.create({
     opacity: 0.55,
   },
   primaryBtnText: {
-    color: CARD,
+    color: ON_ACCENT,
     fontSize: 16,
     fontWeight: '700',
   },

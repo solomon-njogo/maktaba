@@ -1,24 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
-  Image,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import {
-  DiscoveryBookModal,
-  type DiscoverySelectableBook,
-} from '@/components/discovery-book-modal';
+import type { DiscoverySelectableBook } from '@/components/discovery-book-modal';
 import { useLibrary } from '@/components/library-provider';
 import { BookRow } from '@/components/ui/book-row';
 import { CoverStack } from '@/components/ui/cover-stack';
@@ -33,12 +27,7 @@ import {
   ON_ACCENT,
   PAPER,
 } from '@/constants/MaktabaPalette';
-import {
-  ApiError,
-  enrichCatalogCandidate,
-  fetchDiscovery,
-  searchCatalog,
-} from '@/lib/api/books';
+import { ApiError, fetchDiscovery, searchCatalog } from '@/lib/api/books';
 import {
   buildExclusionIndex,
   buildRetrievalPlan,
@@ -48,108 +37,20 @@ import {
   toTasteSummary,
   type DiscoveryCandidateInput,
 } from '@/lib/discovery-engine';
+import {
+  candidateIsbn,
+  candidateKey,
+  setDiscoverySelection,
+} from '@/lib/discovery-selection';
 import { CURATED_GENRES } from '@/lib/genres';
-import { cleanIsbnString, isCompleteIsbn } from '@/lib/isbn';
-import { createLocalBook } from '@/lib/offline/books-repository';
 import { coverSources, groupBooksByGenre } from '@/lib/shelf';
-import { localToday, STATUS_META } from '@/lib/status';
 import type {
-  BookStatus,
   CatalogSearchCandidate,
   DiscoveryLibrarySeed,
   DiscoveryRecommendation,
   DiscoveryResponse,
   DiscoveryTasteSummary,
 } from '@/types/books';
-
-function cleanClientDescription(raw: unknown): string | undefined {
-  if (typeof raw !== 'string') return undefined;
-  const text = raw
-    .replace(/\r\n/g, '\n')
-    .replace(/\r/g, '\n')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/p>/gi, '\n\n')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/^\s*\[\d+\]:\s*\S+.*$/gm, '')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/\[([^\]]+)\]\[\d+\]/g, '$1')
-    .replace(/^\s*[-_*]{3,}\s*$/gm, '')
-    .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/__([^_]+)__/g, '$1')
-    .replace(/(^|\s)\*([^*\n]+)\*(?=\s|[.,!?;:]|$)/g, '$1$2')
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .replace(/[ \t]{2,}/g, ' ')
-    .trim();
-  return text || undefined;
-}
-
-async function fetchClientOpenLibrarySynopsis(
-  candidate: CatalogSearchCandidate,
-  signal: AbortSignal
-): Promise<string | undefined> {
-  const extractDesc = (data: { description?: string | { value?: string } }) =>
-    cleanClientDescription(
-      typeof data.description === 'string'
-        ? data.description
-        : data.description?.value
-    );
-
-  try {
-    let workKey = candidate.openLibraryWorkKey;
-    const isbn = candidateIsbn(candidate);
-
-    if (!workKey && isbn) {
-      const edRes = await fetch(
-        `https://openlibrary.org/isbn/${encodeURIComponent(isbn)}.json`,
-        { signal, headers: { Accept: 'application/json' } }
-      );
-      if (edRes.ok) {
-        const ed = (await edRes.json()) as {
-          description?: string | { value?: string };
-          works?: Array<{ key?: string }>;
-        };
-        const edDesc = extractDesc(ed);
-        workKey = ed.works?.find((w) =>
-          Boolean(w.key && /^\/works\/OL[0-9]+W$/.test(w.key))
-        )?.key;
-        if (edDesc && !workKey) return edDesc;
-      }
-    }
-
-    if (workKey && /^\/works\/OL[0-9]+W$/.test(workKey)) {
-      const workRes = await fetch(`https://openlibrary.org${workKey}.json`, {
-        signal,
-        headers: { Accept: 'application/json' },
-      });
-      if (workRes.ok) {
-        const work = (await workRes.json()) as {
-          description?: string | { value?: string };
-        };
-        const workDesc = extractDesc(work);
-        if (workDesc) return workDesc;
-      }
-    }
-  } catch {
-    // Non-fatal fallback
-  }
-  return undefined;
-}
-
-const STATUS_ROUTES: Record<BookStatus, '/wishlist' | '/tbr' | '/reading' | '/done'> = {
-  'To-Buy': '/wishlist',
-  TBR: '/tbr',
-  Reading: '/reading',
-  Done: '/done',
-};
-
-function candidateKey(c: CatalogSearchCandidate) {
-  return c.id || c.isbn13 || c.isbn || c.title;
-}
-
-function candidateIsbn(candidate: CatalogSearchCandidate) {
-  return candidate.isbn13 || candidate.isbn || candidate.isbn10 || '';
-}
 
 function formatTasteContext(profile: DiscoveryTasteSummary | null): string | null {
   if (!profile || profile.mode !== 'personalized') return null;
@@ -243,7 +144,7 @@ async function runClientFallbackDiscovery(
 export default function DiscoveryScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { books, ready, refresh } = useLibrary();
+  const { books, ready } = useLibrary();
   const [searchOpen, setSearchOpen] = useState(true);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -263,15 +164,8 @@ export default function DiscoveryScreen() {
   const [refreshSeed, setRefreshSeed] = useState(0);
   const [loadingBrowse, setLoadingBrowse] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [selected, setSelected] = useState<DiscoverySelectableBook | null>(
-    null
-  );
-  const [editIsbn, setEditIsbn] = useState('');
-  const [enriching, setEnriching] = useState(false);
-  const [saving, setSaving] = useState(false);
   const browseAbortRef = useRef<AbortController | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
-  const enrichAbortRef = useRef<AbortController | null>(null);
 
   const activeBooks = useMemo(
     () => books.filter((book) => !book.deleted),
@@ -359,16 +253,13 @@ export default function DiscoveryScreen() {
     [popular, exclusionIndex]
   );
 
-  const cleanedEditIsbn = useMemo(
-    () => cleanIsbnString(editIsbn),
-    [editIsbn]
+  const visibleSearchResults = useMemo(
+    () =>
+      searchResults.filter(
+        (candidate) => !isBookInLibrary(candidate, exclusionIndex)
+      ),
+    [searchResults, exclusionIndex]
   );
-  const alreadyOwned = useMemo(() => {
-    if (!selected) return undefined;
-    const isbn = cleanedEditIsbn || candidateIsbn(selected);
-    if (!isbn) return undefined;
-    return activeBooks.find((book) => book.ISBN === isbn);
-  }, [activeBooks, selected, cleanedEditIsbn]);
 
   const loadBrowse = useCallback(
     async (seedOverride?: number) => {
@@ -447,7 +338,6 @@ export default function DiscoveryScreen() {
 
     setSearching(true);
     setSearchError(null);
-    setSelected(null);
     try {
       const response = await searchCatalog(q, 16, controller.signal);
       if (controller.signal.aborted) return;
@@ -492,7 +382,6 @@ export default function DiscoveryScreen() {
     return () => {
       browseAbortRef.current?.abort();
       searchAbortRef.current?.abort();
-      enrichAbortRef.current?.abort();
     };
   }, []);
 
@@ -502,7 +391,6 @@ export default function DiscoveryScreen() {
         setQuery('');
         setSearchResults([]);
         setSearchError(null);
-        setSelected(null);
       }
       return !open;
     });
@@ -510,7 +398,6 @@ export default function DiscoveryScreen() {
 
   function openGenre(genre: string) {
     setSearchOpen(true);
-    setSelected(null);
     setQuery(genre);
     void runSearch(genre);
   }
@@ -521,133 +408,9 @@ export default function DiscoveryScreen() {
     return loadBrowse(nextSeed);
   }
 
-  function closeSelected() {
-    enrichAbortRef.current?.abort();
-    setEnriching(false);
-    setSelected(null);
-  }
-
-  async function selectCandidate(candidate: DiscoverySelectableBook) {
-    enrichAbortRef.current?.abort();
-    const controller = new AbortController();
-    enrichAbortRef.current = controller;
-
-    setSelected(candidate);
-    setEditIsbn(candidateIsbn(candidate));
-
-    const needsEnrich =
-      !candidate.description ||
-      !candidate.coverUrl ||
-      !candidate.genre ||
-      !candidateIsbn(candidate) ||
-      candidate.missingFields.length > 0;
-
-    if (!needsEnrich) {
-      setEnriching(false);
-      return;
-    }
-
-    setEnriching(true);
-    try {
-      let enriched: CatalogSearchCandidate = candidate;
-      try {
-        enriched = await enrichCatalogCandidate(candidate, controller.signal);
-      } catch (error) {
-        if (error instanceof Error && error.name === 'AbortError') return;
-        // Fall through to lightweight client synopsis lookup
-      }
-
-      if (controller.signal.aborted) return;
-
-      if (!enriched.description) {
-        const fallbackDesc = await fetchClientOpenLibrarySynopsis(
-          enriched,
-          controller.signal
-        );
-        if (controller.signal.aborted) return;
-        if (fallbackDesc) {
-          enriched = {
-            ...enriched,
-            description: fallbackDesc,
-            missingFields: enriched.missingFields.filter(
-              (f) => f !== 'description'
-            ),
-          };
-        }
-      }
-
-      setSelected((current) =>
-        current && candidateKey(current) === candidateKey(candidate)
-          ? { ...enriched, reason: current.reason }
-          : current
-      );
-      setEditIsbn((prev) => prev || candidateIsbn(enriched));
-    } finally {
-      if (!controller.signal.aborted) {
-        setEnriching(false);
-      }
-    }
-  }
-
-  async function saveSelectedWithStatus(status: BookStatus) {
-    if (!selected) return;
-
-    const isbn = cleanedEditIsbn || candidateIsbn(selected);
-    if (!isbn || !isCompleteIsbn(isbn)) {
-      Alert.alert(
-        'ISBN required',
-        `Every book in Maktaba needs an ISBN-10 or ISBN-13 before it can join ${STATUS_META[status].label}.`
-      );
-      return;
-    }
-
-    if (activeBooks.some((book) => book.ISBN === isbn)) {
-      Alert.alert(
-        'Already in library',
-        `ISBN ${isbn} is already in your library.`
-      );
-      return;
-    }
-
-    const today = localToday();
-    setSaving(true);
-    try {
-      await createLocalBook(isbn, {
-        Title: selected.title,
-        Author: selected.author || selected.authors?.join(', ') || '',
-        Genre: selected.genre,
-        Description: selected.description,
-        Thumbnail: selected.coverUrl,
-        Status: status,
-        ...(status === 'Reading' ? { StartDate: today } : {}),
-        ...(status === 'Done' ? { EndDate: today } : {}),
-      });
-      await refresh();
-      const title = selected.title;
-      closeSelected();
-      Alert.alert(
-        'Saved',
-        `“${title}” added to ${STATUS_META[status].label}.`,
-        [
-          {
-            text: `View ${STATUS_META[status].label}`,
-            onPress: () => router.push(STATUS_ROUTES[status]),
-          },
-          { text: 'OK', style: 'cancel' },
-        ]
-      );
-    } catch (error) {
-      Alert.alert(
-        'Could not save',
-        error instanceof ApiError
-          ? error.message
-          : error instanceof Error
-            ? error.message
-            : 'Save failed.'
-      );
-    } finally {
-      setSaving(false);
-    }
+  function openCandidate(candidate: DiscoverySelectableBook) {
+    setDiscoverySelection(candidate);
+    router.push('/discovery-preview');
   }
 
   const showSearchMode = searchOpen && query.trim().length > 0;
@@ -685,10 +448,7 @@ export default function DiscoveryScreen() {
           searchQuery={query}
           searchPlaceholder="Search by ISBN, title, or author…"
           onToggleSearch={toggleSearch}
-          onChangeQuery={(value) => {
-            setQuery(value);
-            setSelected(null);
-          }}
+          onChangeQuery={setQuery}
           onSubmitSearch={() => void runSearch(query)}
         />
       </View>
@@ -697,114 +457,26 @@ export default function DiscoveryScreen() {
         <Text style={[styles.error, styles.pad]}>{searchError}</Text>
       ) : null}
 
-      {selected ? (
-        <View style={[styles.pad, styles.reviewWrap]}>
-          <View style={styles.reviewHeader}>
-            <Text style={styles.reviewLabel}>Add to Wishlist</Text>
-            <Pressable onPress={() => setSelected(null)} hitSlop={8}>
-              <Text style={styles.linkText}>Back to results</Text>
-            </Pressable>
-          </View>
-
-          <View style={styles.reviewCard}>
-            {selected.coverUrl ? (
-              <Image
-                source={{ uri: selected.coverUrl }}
-                style={styles.reviewCover}
-                resizeMode="cover"
-              />
-            ) : (
-              <View style={[styles.reviewCover, styles.coverPlaceholder]}>
-                <Text style={styles.coverPlaceholderText}>No cover</Text>
-              </View>
-            )}
-            <View style={styles.reviewMeta}>
-              <Text style={styles.reviewTitle} numberOfLines={3}>
-                {selected.title}
-              </Text>
-              <Text style={styles.reviewAuthor} numberOfLines={2}>
-                {selected.author ||
-                  selected.authors?.join(', ') ||
-                  'Unknown author'}
-              </Text>
-              {selected.genre ? (
-                <Text style={styles.mutedSmall}>{selected.genre}</Text>
-              ) : null}
-              {selected.reason ? (
-                <Text style={styles.reasonTag}>{selected.reason}</Text>
-              ) : null}
-              {enriching ? (
-                <View style={styles.enrichRow}>
-                  <ActivityIndicator size="small" color={ACCENT} />
-                  <Text style={styles.mutedSmall}>Fetching details…</Text>
-                </View>
-              ) : null}
-            </View>
-          </View>
-
-          {selected.description ? (
-            <Text style={styles.descriptionPreview} numberOfLines={4}>
-              {selected.description}
-            </Text>
-          ) : null}
-
-          <Text style={styles.fieldLabel}>ISBN</Text>
-          <TextInput
-            value={editIsbn}
-            onChangeText={setEditIsbn}
-            placeholder="ISBN-10 or ISBN-13"
-            placeholderTextColor={MUTED}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            style={styles.input}
-          />
-
-          {alreadyOwned ? (
-            <View style={styles.noticeBanner}>
-              <Text style={styles.noticeText}>
-                Already in Maktaba as {STATUS_META[alreadyOwned.Status].label}.
-              </Text>
-              <Pressable
-                onPress={() => router.push(`/books/${alreadyOwned.ISBN}`)}>
-                <Text style={styles.linkText}>Open existing</Text>
-              </Pressable>
-            </View>
-          ) : null}
-
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => void addSelectedToWishlist()}
-            disabled={saving || Boolean(alreadyOwned)}
-            style={({ pressed }) => [
-              styles.primaryBtn,
-              (pressed || saving) && styles.pressed,
-              (saving || alreadyOwned) && styles.primaryBtnDisabled,
-            ]}>
-            {saving ? (
-              <ActivityIndicator color={ON_ACCENT} />
-            ) : (
-              <Text style={styles.primaryBtnText}>
-                Add to {STATUS_META['To-Buy'].label}
-              </Text>
-            )}
-          </Pressable>
-        </View>
-      ) : showSearchMode ? (
+      {showSearchMode ? (
         <View style={styles.pad}>
           {searching ? (
             <View style={styles.inlineLoading}>
               <ActivityIndicator color={ACCENT} />
               <Text style={styles.muted}>Searching catalog…</Text>
             </View>
-          ) : searchResults.length === 0 ? (
-            <Text style={styles.muted}>No catalog matches.</Text>
+          ) : visibleSearchResults.length === 0 ? (
+            <Text style={styles.muted}>
+              {searchResults.length > 0
+                ? 'All matching books are already in your library.'
+                : 'No catalog matches.'}
+            </Text>
           ) : (
-            searchResults.map((candidate) => (
+            visibleSearchResults.map((candidate) => (
               <CatalogRow
                 key={candidateKey(candidate)}
                 candidate={candidate}
-                onAdd={() => void selectCandidate(candidate)}
-                onPress={() => void selectCandidate(candidate)}
+                onAdd={() => openCandidate(candidate)}
+                onPress={() => openCandidate(candidate)}
               />
             ))
           )}
@@ -853,8 +525,8 @@ export default function DiscoveryScreen() {
                     key={candidateKey(candidate)}
                     candidate={candidate}
                     reason={candidate.reason}
-                    onAdd={() => void selectCandidate(candidate)}
-                    onPress={() => void selectCandidate(candidate)}
+                    onAdd={() => openCandidate(candidate)}
+                    onPress={() => openCandidate(candidate)}
                   />
                 ))}
               </View>
@@ -869,8 +541,8 @@ export default function DiscoveryScreen() {
                     key={candidateKey(candidate)}
                     candidate={candidate}
                     reason={candidate.reason}
-                    onAdd={() => void selectCandidate(candidate)}
-                    onPress={() => void selectCandidate(candidate)}
+                    onAdd={() => openCandidate(candidate)}
+                    onPress={() => openCandidate(candidate)}
                   />
                 ))}
               </View>
@@ -1011,22 +683,6 @@ const styles = StyleSheet.create({
     color: MUTED,
     lineHeight: 22,
   },
-  mutedSmall: {
-    fontSize: 13,
-    color: MUTED,
-    lineHeight: 18,
-  },
-  reasonTag: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: ACCENT,
-    marginTop: 2,
-  },
-  descriptionPreview: {
-    fontSize: 14,
-    color: MUTED,
-    lineHeight: 20,
-  },
   error: {
     fontSize: 14,
     color: '#8B3A3A',
@@ -1081,115 +737,9 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.9,
   },
-  reviewWrap: {
-    gap: 12,
-    marginBottom: 16,
-  },
-  reviewHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  reviewLabel: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: INK,
-  },
   linkText: {
     fontSize: 14,
     fontWeight: '600',
     color: ACCENT,
-  },
-  reviewCard: {
-    flexDirection: 'row',
-    gap: 14,
-    backgroundColor: CARD,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 14,
-  },
-  reviewCover: {
-    width: 72,
-    height: 108,
-    borderRadius: 8,
-    backgroundColor: BORDER,
-  },
-  coverPlaceholder: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 8,
-  },
-  coverPlaceholderText: {
-    fontSize: 11,
-    color: MUTED,
-    textAlign: 'center',
-  },
-  reviewMeta: {
-    flex: 1,
-    minWidth: 0,
-    gap: 4,
-  },
-  reviewTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: INK,
-  },
-  reviewAuthor: {
-    fontSize: 15,
-    color: MUTED,
-  },
-  enrichRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 4,
-  },
-  fieldLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: MUTED,
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-  },
-  input: {
-    backgroundColor: CARD,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
-    color: INK,
-  },
-  noticeBanner: {
-    backgroundColor: '#F7F3EA',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 12,
-    gap: 8,
-  },
-  noticeText: {
-    fontSize: 14,
-    color: INK,
-    lineHeight: 20,
-  },
-  primaryBtn: {
-    backgroundColor: ACCENT,
-    borderRadius: 14,
-    minHeight: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-  },
-  primaryBtnDisabled: {
-    opacity: 0.55,
-  },
-  primaryBtnText: {
-    color: ON_ACCENT,
-    fontSize: 16,
-    fontWeight: '700',
   },
 });

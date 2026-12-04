@@ -1,35 +1,62 @@
 import org.gradle.api.Action
 
 // Windows MAX_PATH workaround:
-// 1. Move CMake staging dirs for deep native subprojects under C:/b.
-// 2. Override CMAKE_OBJECT_PATH_MAX to 240 on :app during AGP finalizeDsl so it
-//    runs AFTER V:\packages\gradle\init.gradle's afterEvaluate (which adds 128,
-//    shorter than :app's 137-char codegen dir and disabling CMake MD5 hashing).
-allprojects { project ->
-  afterEvaluate {
-    if (project.name != "app" && project.name != "react-native-reanimated") return
+// Move deep native CMake staging under C:/b and keep CMAKE_OBJECT_PATH_MAX high.
+// Pair with android.cmakeVersion=3.31.6 (Ninja 1.12+) + LongPathsEnabled.
+//
+// Must run as an init script or from settings.gradle (beforeProject). Applying from
+// root build.gradle is too late — AGP has already locked buildStagingDirectory.
+if (!System.getProperty("os.name", "").toLowerCase().contains("windows")) {
+  return
+}
+
+def stagingByProject = [
+  "app": new File("C:/b"),
+  "react-native-reanimated": new File("C:/b/reanim"),
+  "expo-modules-core": new File("C:/b/emc"),
+  "react-native-gesture-handler": new File("C:/b/rngh"),
+  "react-native-worklets": new File("C:/b/worklets"),
+]
+
+def applyStagingDirectory = { project ->
+  def staging = stagingByProject[project.name]
+  if (staging == null) return
+  try {
     def androidExt = project.extensions.findByName("android")
     if (androidExt == null) return
     def cmake = androidExt.externalNativeBuild?.cmake
-    if (cmake != null && cmake.buildStagingDirectory == null) {
-      cmake.buildStagingDirectory = project.name == "app"
-        ? new File("C:/b")
-        : new File("C:/b/reanim")
-      println("[windows-cmake-short-path] ${project.path} -> ${cmake.buildStagingDirectory}")
-    }
+    if (cmake == null) return
+    cmake.buildStagingDirectory = staging
+    println("[windows-cmake-short-path] ${project.path} -> ${cmake.buildStagingDirectory}")
+  } catch (Throwable t) {
+    println("[windows-cmake-short-path] skip ${project.path}: ${t.message}")
   }
+}
+
+def bumpObjectPathMax = { project, ext ->
+  def cmakeArgs = ext.defaultConfig?.externalNativeBuild?.cmake?.arguments
+  if (cmakeArgs == null) return
+  cmakeArgs.removeIf { it?.toString()?.startsWith("-DCMAKE_OBJECT_PATH_MAX=") }
+  cmakeArgs.add("-DCMAKE_OBJECT_PATH_MAX=1024")
+  println("[windows-cmake-short-path] ${project.path} finalized cmake arguments=${cmakeArgs}")
+}
+
+def hookProject = { project ->
+  project.afterEvaluate { applyStagingDirectory(project) }
 
   project.pluginManager.withPlugin("com.android.application") {
     def components = project.extensions.findByName("androidComponents")
     if (components != null) {
-      components.finalizeDsl({ ext ->
-        def cmakeArgs = ext.defaultConfig?.externalNativeBuild?.cmake?.arguments
-        if (cmakeArgs != null) {
-          cmakeArgs.removeIf { it?.toString()?.startsWith("-DCMAKE_OBJECT_PATH_MAX=") }
-          cmakeArgs.add("-DCMAKE_OBJECT_PATH_MAX=240")
-          println("[windows-cmake-short-path] ${project.path} finalized cmake arguments=${cmakeArgs}")
-        }
-      } as Action)
+      components.finalizeDsl({ ext -> bumpObjectPathMax(project, ext) } as Action)
+    }
+  }
+  project.pluginManager.withPlugin("com.android.library") {
+    def components = project.extensions.findByName("androidComponents")
+    if (components != null) {
+      components.finalizeDsl({ ext -> bumpObjectPathMax(project, ext) } as Action)
     }
   }
 }
+
+// settings.gradle apply-from and --init-script both expose `gradle`.
+gradle.beforeProject { project -> hookProject(project) }

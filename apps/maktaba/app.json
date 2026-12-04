@@ -59,7 +59,8 @@
           "cameraPermission": "Allow Maktaba to scan ISBN barcodes on book covers.",
           "barcodeScannerEnabled": true
         }
-      ]
+      ],
+      "./plugins/with-windows-cmake-short-path.js"
     ],
     "experiments": {
       "typedRoutes": false

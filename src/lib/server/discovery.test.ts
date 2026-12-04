@@ -191,6 +191,61 @@ describe("library exclusion and quality filtering", () => {
       true
     );
 
+    // Dash subtitles, diacritics, apostrophes, ampersands, and authorless library entries
+    const richIndex = buildExclusionIndex([
+      {
+        isbn: "9780060883287",
+        title: "One Hundred Years of Solitude",
+        author: "Gabriel García Márquez",
+        status: "Done",
+      },
+      {
+        isbn: "9780141439518",
+        title: "Pride & Prejudice",
+        author: "Jane Austen",
+        status: "TBR",
+      },
+      {
+        isbn: "9780735211292",
+        title: "Atomic Habits",
+        author: "",
+        status: "Reading",
+      },
+    ]);
+    assert.equal(
+      isBookInLibrary(
+        makeCandidate({
+          title: "One Hundred Years of Solitude - 50th Anniversary Edition",
+          authors: ["Gabriel Garcia Marquez"],
+          isbn13: "9780000000003",
+        }),
+        richIndex
+      ),
+      true
+    );
+    assert.equal(
+      isBookInLibrary(
+        makeCandidate({
+          title: "Pride and Prejudice",
+          authors: ["Jane Austen"],
+          isbn13: "9780000000004",
+        }),
+        richIndex
+      ),
+      true
+    );
+    assert.equal(
+      isBookInLibrary(
+        makeCandidate({
+          title: "Atomic Habits: An Easy & Proven Way to Build Good Habits",
+          authors: ["James Clear"],
+          isbn13: "9780000000005",
+        }),
+        richIndex
+      ),
+      true
+    );
+
     // Sequel by same author MUST NOT be excluded
     assert.equal(
       isBookInLibrary(

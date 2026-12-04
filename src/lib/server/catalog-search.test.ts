@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import {
   catalogIsbnFromQuery,
+  cleanDescription,
   mergeProviderCandidates,
   searchGlobalCatalog,
   type CatalogProviderAdapter,
@@ -176,5 +177,17 @@ describe("searchGlobalCatalog", () => {
     const response = await searchGlobalCatalog("978-0-441-17271-9", 5, adapters);
     assert.deepEqual(seen, ["9780441172719"]);
     assert.equal(response.results[0]?.isbn13, "9780441172719");
+  });
+});
+
+describe("cleanDescription", () => {
+  it("strips HTML tags and Open Library markdown formatting into clean prose", () => {
+    const raw =
+      "**Book Two in the Dune Chronicles**\r\n\r\nRead more at [Open Library][1] or [site](https://example.com).\r\n---\r\n*Classic sci-fi* &amp; drama.\r\n[1]: https://openlibrary.org";
+    const cleaned = cleanDescription(raw);
+    assert.equal(
+      cleaned,
+      "Book Two in the Dune Chronicles\n\nRead more at Open Library or site.\n\nClassic sci-fi & drama."
+    );
   });
 });

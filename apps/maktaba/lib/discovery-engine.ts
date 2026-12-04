@@ -254,6 +254,7 @@ export interface WeightedAuthor {
 export interface LibraryExclusionIndex {
   isbns: Set<string>;
   titleAuthorKeys: Set<string>;
+  authorlessTitleKeys: Set<string>;
 }
 
 export interface TasteProfile {
@@ -315,12 +316,19 @@ export interface RankedDiscoveryResult {
   popular: DiscoveryRecommendation[];
 }
 
+function stripDiacritics(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
 export function normalizeBaseTitle(title: string): string {
-  return title
+  return stripDiacritics(title)
     .toLowerCase()
     .split(":")[0]
+    .split(/\s+[-—–]\s+/)[0]
     .replace(/\([^)]*\)/g, " ")
     .replace(/\[[^\]]*\]/g, " ")
+    .replace(/['’`]/g, "")
+    .replace(/&/g, " and ")
     .replace(/[^a-z0-9\s]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -348,7 +356,7 @@ export function splitAuthors(raw?: string): string[] {
 }
 
 export function normalizeAuthorKey(author: string): string {
-  return author
+  return stripDiacritics(author)
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, " ")
     .replace(/\s+/g, " ")
@@ -397,14 +405,24 @@ export function buildExclusionIndex(
 ): LibraryExclusionIndex {
   const isbns = new Set<string>();
   const titleAuthorKeys = new Set<string>();
+  const authorlessTitleKeys = new Set<string>();
 
   for (const book of books) {
     addIsbnVariants(isbns, book.isbn);
     const authors = splitAuthors(book.author);
-    addTitleAuthorVariants(titleAuthorKeys, book.title, authors);
+    if (authors.length > 0) {
+      addTitleAuthorVariants(titleAuthorKeys, book.title, authors);
+    } else {
+      const base = normalizeBaseTitle(book.title);
+      if (base.length >= 3) {
+        authorlessTitleKeys.add(base);
+        const bare = stripLeadingArticle(base);
+        if (bare.length >= 3) authorlessTitleKeys.add(bare);
+      }
+    }
   }
 
-  return { isbns, titleAuthorKeys };
+  return { isbns, titleAuthorKeys, authorlessTitleKeys };
 }
 
 export function isBookInLibrary(
@@ -430,7 +448,14 @@ export function isBookInLibrary(
       : splitAuthors(candidate.author);
   const base = normalizeBaseTitle(candidate.title);
   if (!base) return false;
-  const bare = stripLeadingArticle(base);
+  const bareBase = stripLeadingArticle(base);
+
+  if (
+    index.authorlessTitleKeys.has(base) ||
+    (bareBase && index.authorlessTitleKeys.has(bareBase))
+  ) {
+    return true;
+  }
 
   for (const author of authors) {
     const last = extractAuthorLastName(author);
@@ -440,6 +465,12 @@ export function isBookInLibrary(
     if (index.titleAuthorKeys.has(`${base}::${last}`)) return true;
     if (index.titleAuthorKeys.has(`${withoutBy}::${last}`)) return true;
     if (bare && index.titleAuthorKeys.has(`${bare}::${last}`)) return true;
+    if (
+      index.authorlessTitleKeys.has(withoutBy) ||
+      (bare && index.authorlessTitleKeys.has(bare))
+    ) {
+      return true;
+    }
   }
 
   return false;
