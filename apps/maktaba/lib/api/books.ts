@@ -4,6 +4,8 @@ import type {
   BookUpdatePayload,
   CatalogSearchCandidate,
   CatalogSearchResponse,
+  DiscoveryRequest,
+  DiscoveryResponse,
   FormattedBookResponse,
 } from "@/types/books";
 
@@ -214,6 +216,21 @@ export function enrichCatalogCandidate(
     {
       method: "POST",
       body: JSON.stringify(candidate),
+      ...(signal ? { signal } : {}),
+    },
+    CATALOG_BUDGET_MS
+  );
+}
+
+export function fetchDiscovery(
+  payload: DiscoveryRequest = {},
+  signal?: AbortSignal
+) {
+  return request<DiscoveryResponse>(
+    "/api/books/discover",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
       ...(signal ? { signal } : {}),
     },
     CATALOG_BUDGET_MS

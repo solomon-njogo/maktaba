@@ -67,9 +67,10 @@ export function AddBookPage() {
   const [status, setStatus] = useState<BookStatus>("TBR")
   const [saving, setSaving] = useState(false)
   const [addingIsbn, setAddingIsbn] = useState<string | null>(null)
+  const canScan = useCameraAvailable()
   const [scanning, setScanning] = useState(false)
   const [added, setAdded] = useState<AddedResult | null>(null)
-  const canScan = useCameraAvailable()
+  const scanBootstrapped = useRef(false)
 
   const booksRef = useRef(books)
   booksRef.current = books
@@ -100,7 +101,7 @@ export function AddBookPage() {
     displayIsbns.some((isbn) => !rows[isbn] || rows[isbn].status === "pending") ||
     Boolean(debouncedIsbn10Candidate(raw) && !isBulk)
 
-  function resetForm() {
+  function resetForm(opts?: { resumeScan?: boolean }) {
     generationRef.current += 1
     inflightRef.current.clear()
     cacheRef.current.clear()
@@ -113,13 +114,13 @@ export function AddBookPage() {
     setStatus("TBR")
     setSaving(false)
     setAddingIsbn(null)
-    setScanning(false)
+    setScanning(Boolean(opts?.resumeScan && canScan))
   }
 
   function startAnother() {
     setAdded(null)
     setBulkMode(false)
-    resetForm()
+    resetForm({ resumeScan: true })
   }
 
   function acquireSlot() {
@@ -289,13 +290,15 @@ export function AddBookPage() {
   }
 
   useEffect(() => {
-    if (!canScan || scanning) return
+    if (!canScan || scanning || added) return
+    if (scanBootstrapped.current) return
+    scanBootstrapped.current = true
     const params = new URLSearchParams(window.location.search)
-    if (params.get("scan") !== "1") return
-    setAdded(null)
+    if (params.get("scan") === "1") {
+      navigateApp("/add")
+    }
     setScanning(true)
-    navigateApp("/add")
-  }, [canScan, scanning])
+  }, [canScan, scanning, added])
 
   async function handleSavePreview() {
     if (!singleRow?.book?.ISBN && !singleIsbn) return
@@ -511,27 +514,21 @@ export function AddBookPage() {
       <header className="flex flex-col gap-1">
         <h1 className="text-2xl sm:text-3xl">Add</h1>
         <p className="text-sm text-muted-foreground sm:text-base">
-          {bulkMode
-            ? "Paste several ISBNs, or scan barcodes one after another."
-            : canScan
-              ? "Scan a barcode or type an ISBN. Title looks up automatically when online."
-              : "Type or paste an ISBN. Title looks up automatically when online."}
+          {scanning
+            ? bulkMode
+              ? "Keep pointing at barcodes. Tap Done when you are finished."
+              : "Raise your phone to a barcode."
+            : bulkMode
+              ? "Paste several ISBNs, or switch back to the camera anytime."
+              : singleIsbn && canScan
+                ? "Confirm below, or scan a different book."
+                : canScan
+                  ? "Type an ISBN, or switch back to the camera."
+                  : "Type or paste an ISBN. Title looks up automatically when online."}
         </p>
       </header>
 
       <div className="flex flex-col gap-4">
-        {canScan && !scanning ? (
-          <Button
-            type="button"
-            size="lg"
-            className="h-touch w-full md:h-10 md:w-auto md:self-start"
-            onClick={() => setScanning(true)}
-          >
-            <ScanBarcode data-icon="inline-start" />
-            {bulkMode ? "Scan barcodes" : "Scan barcode"}
-          </Button>
-        ) : null}
-
         {scanning ? (
           <IsbnBarcodeScanner
             onDetect={(isbn) => {
@@ -552,6 +549,13 @@ export function AddBookPage() {
               setScanning(false)
             }}
             onCancel={() => setScanning(false)}
+            cancelLabel={
+              bulkMode
+                ? displayIsbns.length > 0
+                  ? "Done"
+                  : "Type ISBNs instead"
+                : "Type ISBN instead"
+            }
             onError={(message) => {
               toast.error(message)
               setScanning(false)
@@ -560,6 +564,17 @@ export function AddBookPage() {
           />
         ) : (
           <FieldGroup>
+            {canScan ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="h-touch w-full md:h-8 md:w-auto md:self-start"
+                onClick={() => setScanning(true)}
+              >
+                <ScanBarcode data-icon="inline-start" />
+                {bulkMode ? "Back to scanner" : "Scan barcode instead"}
+              </Button>
+            ) : null}
             <Field>
               <div className="flex items-center justify-between gap-2">
                 <FieldLabel htmlFor="isbn">
@@ -613,7 +628,7 @@ export function AddBookPage() {
                   className="h-touch md:h-8"
                 />
               )}
-              {lookingUp && !scanning ? (
+              {lookingUp ? (
                 <p className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Spinner />
                   Looking up…
@@ -624,13 +639,34 @@ export function AddBookPage() {
         )}
 
         {scanning ? (
-          displayIsbns.length > 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {displayIsbns.length === 1
-                ? "1 scanned"
-                : `${displayIsbns.length} scanned`}
-            </p>
-          ) : null
+          <div className="flex items-center justify-between gap-2">
+            {bulkMode ? (
+              <button
+                type="button"
+                className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                onClick={disableBulk}
+              >
+                One at a time
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                onClick={enableBulk}
+              >
+                Scan several
+              </button>
+            )}
+            {displayIsbns.length > 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {displayIsbns.length === 1
+                  ? "1 scanned"
+                  : `${displayIsbns.length} scanned`}
+              </p>
+            ) : (
+              <span />
+            )}
+          </div>
         ) : isBulk || (bulkMode && displayIsbns.length > 0) ? (
           <ul className="flex flex-col gap-2">
             {displayIsbns.map((isbn) => (

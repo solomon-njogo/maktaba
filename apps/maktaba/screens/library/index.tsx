@@ -25,6 +25,7 @@ import {
   CARD,
   INK,
   MUTED,
+  ON_ACCENT,
   PAPER,
   STATUS_COLORS,
 } from '@/constants/MaktabaPalette';
@@ -458,7 +459,7 @@ const styles = StyleSheet.create({
     color: INK,
   },
   chipLabelActive: {
-    color: CARD,
+    color: ON_ACCENT,
   },
   chipCount: {
     fontSize: 12,
@@ -466,7 +467,7 @@ const styles = StyleSheet.create({
     color: MUTED,
   },
   chipCountActive: {
-    color: 'rgba(255,253,248,0.85)',
+    color: 'rgba(255,255,255,0.85)',
   },
   search: {
     backgroundColor: CARD,

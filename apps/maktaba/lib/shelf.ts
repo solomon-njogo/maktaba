@@ -156,16 +156,38 @@ function calendarDay(value?: string) {
   return value?.slice(0, 10) ?? ""
 }
 
-export function booksWaitingToStart(books: LocalBook[]) {
-  return books
-    .filter((book) => book.Status === "TBR" && book.Borrowed !== "Yes")
-    .sort((a, b) => {
-      const title = a.Title.localeCompare(b.Title, undefined, {
-        sensitivity: "base",
-      })
-      if (title !== 0) return title
-      return a.Author.localeCompare(b.Author, undefined, { sensitivity: "base" })
-    })
+export function bookOrderKey(book: Pick<LocalBook, "ISBN" | "id" | "Title">) {
+  return book.ISBN || book.id || book.Title
+}
+
+function titleOrder(a: LocalBook, b: LocalBook) {
+  const title = a.Title.localeCompare(b.Title, undefined, {
+    sensitivity: "base",
+  })
+  if (title !== 0) return title
+  return a.Author.localeCompare(b.Author, undefined, { sensitivity: "base" })
+}
+
+/** TBR books that are not borrowed. `order` is a saved queue of bookOrderKey values. */
+export function booksWaitingToStart(
+  books: LocalBook[],
+  order: readonly string[] = []
+) {
+  const waiting = books.filter(
+    (book) => book.Status === "TBR" && book.Borrowed !== "Yes"
+  )
+  if (order.length === 0) return waiting.sort(titleOrder)
+
+  const rank = new Map(order.map((key, index) => [key, index]))
+  return waiting.sort((a, b) => {
+    const aRank = rank.get(bookOrderKey(a))
+    const bRank = rank.get(bookOrderKey(b))
+    const aKnown = aRank !== undefined
+    const bKnown = bRank !== undefined
+    if (aKnown && bKnown && aRank !== bRank) return aRank - bRank
+    if (aKnown !== bKnown) return aKnown ? -1 : 1
+    return titleOrder(a, b)
+  })
 }
 
 export function pickReadingCard(books: LocalBook[]) {

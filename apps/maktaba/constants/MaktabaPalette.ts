@@ -1,17 +1,20 @@
-export const PAPER = '#F7F3EB';
-export const INK = '#2C2416';
-export const MUTED = '#6B5E4A';
-export const CARD = '#FFFDF8';
-export const BORDER = '#E5DDD0';
-export const ACCENT = '#3D3834';
+export const PAPER = '#FFFFFF';
+export const INK = '#1A1A1A';
+export const MUTED = '#8A8A8A';
+export const CARD = '#F7F7F7';
+export const BORDER = '#EAEAEA';
+/** Hot pink accent — interactive icons, active chips, CTAs. */
+export const ACCENT = '#FF3B7A';
+export const ACCENT_SOFT = '#FFE4EE';
+export const ON_ACCENT = '#FFFFFF';
 
-/** Warm light status chips — aligned with the PWA, no purple accents. */
+/** Soft status chips — light fills with readable foreground. */
 export type StatusColorTokens = { background: string; foreground: string };
 
 export const STATUS_COLORS = {
-  TBR: { background: '#E6E9ED', foreground: '#3D4A58' },
-  Reading: { background: '#EDE8DC', foreground: '#5C4F3A' },
-  Done: { background: '#E5EDE8', foreground: '#3A5345' },
-  'To-Buy': { background: '#EDE6DC', foreground: '#5C4A3A' },
-  Borrowed: { background: '#EDE4DC', foreground: '#5C4838' },
+  TBR: { background: '#F0F1F3', foreground: '#4A5560' },
+  Reading: { background: ACCENT_SOFT, foreground: '#B3124A' },
+  Done: { background: '#E8F5EE', foreground: '#2F6B4F' },
+  'To-Buy': { background: '#FFF1E8', foreground: '#9A4E28' },
+  Borrowed: { background: '#F3EEE8', foreground: '#6B5344' },
 } as const satisfies Record<string, StatusColorTokens>;

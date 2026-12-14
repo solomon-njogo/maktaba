@@ -379,6 +379,23 @@ export async function pendingIsbnSet(): Promise<Set<string>> {
   return new Set(ops.map((op) => op.isbn));
 }
 
+export async function getMeta(key: string): Promise<string | undefined> {
+  const db = await getDb();
+  const row = await db.getFirstAsync<{ value: string }>(
+    "SELECT value FROM meta WHERE key = ?",
+    [key]
+  );
+  return row?.value;
+}
+
+export async function setMeta(key: string, value: string): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(
+    "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+    [key, value]
+  );
+}
+
 export async function getLastSyncedAt(): Promise<number | undefined> {
   const db = await getDb();
   const row = await db.getFirstAsync<{ value: string }>(

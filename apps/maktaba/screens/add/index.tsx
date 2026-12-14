@@ -27,6 +27,7 @@ import {
   CARD,
   INK,
   MUTED,
+  ON_ACCENT,
   PAPER,
 } from '@/constants/MaktabaPalette';
 import { ApiError, lookupBook } from '@/lib/api/books';
@@ -91,7 +92,9 @@ export default function AddScreen() {
   const [status, setStatus] = useState<BookStatus>('TBR');
   const [saving, setSaving] = useState(false);
   const [addingIsbn, setAddingIsbn] = useState<string | null>(null);
-  const [scanning, setScanning] = useState(Boolean(wantScan && canScan));
+  const [scanning, setScanning] = useState(
+    Boolean(canScan && !paramIsbn)
+  );
   const [scanHint, setScanHint] = useState<string | null>(null);
   const [added, setAdded] = useState<AddedResult | null>(null);
 
@@ -104,7 +107,7 @@ export default function AddScreen() {
   const cacheRef = useRef(new Map<string, LookupRow>());
   const activeRef = useRef(0);
   const waitersRef = useRef<Array<() => void>>([]);
-  const bootstrappedScan = useRef(false);
+  const bootstrappedScan = useRef(Boolean(canScan && !paramIsbn));
 
   const displayIsbns = useMemo(() => {
     const all = parseIsbnList(raw).filter(isLookupReadyIsbn);
@@ -125,7 +128,7 @@ export default function AddScreen() {
     displayIsbns.some((isbn) => !rows[isbn] || rows[isbn].status === 'pending') ||
     Boolean(debouncedIsbn10Candidate(raw) && !isBulk);
 
-  function resetForm() {
+  function resetForm(opts?: { resumeScan?: boolean }) {
     generationRef.current += 1;
     inflightRef.current.clear();
     cacheRef.current.clear();
@@ -138,14 +141,23 @@ export default function AddScreen() {
     setStatus('TBR');
     setSaving(false);
     setAddingIsbn(null);
-    setScanning(false);
+    setScanning(Boolean(opts?.resumeScan && canScan));
     setScanHint(null);
   }
 
   function startAnother() {
     setAdded(null);
     setBulkMode(false);
-    resetForm();
+    resetForm({ resumeScan: true });
+  }
+
+  function openScanner() {
+    setScanHint(null);
+    setScanning(true);
+  }
+
+  function leaveScanner() {
+    setScanning(false);
   }
 
   function acquireSlot() {
@@ -316,10 +328,13 @@ export default function AddScreen() {
 
   useEffect(() => {
     if (bootstrappedScan.current) return;
-    if (!wantScan || !canScan) return;
-    bootstrappedScan.current = true;
-    setScanning(true);
-  }, [wantScan, canScan]);
+    if (!canScan) return;
+    // Deep-link /add?scan=1 or first time camera becomes available with no ISBN.
+    if (wantScan || !paramIsbn) {
+      bootstrappedScan.current = true;
+      setScanning(true);
+    }
+  }, [wantScan, canScan, paramIsbn]);
 
   function finishAdded(isbn: string, bookTitle: string, count?: number) {
     setAdded({ isbn, title: bookTitle, count });
@@ -619,58 +634,86 @@ export default function AddScreen() {
         ]}
         keyboardShouldPersistTaps="handled">
         <Text style={styles.lead}>
-          {bulkMode
-            ? 'Paste several ISBNs, or keep scanning barcodes one after another.'
-            : canScan
-              ? 'Scan a barcode or type an ISBN. Details look up automatically when online.'
-              : 'Type or paste an ISBN. Details look up automatically when online.'}
+          {scanning
+            ? bulkMode
+              ? 'Keep pointing at barcodes. Tap Done when you are finished.'
+              : 'Raise your phone to a barcode.'
+            : bulkMode
+              ? 'Paste several ISBNs, or switch back to the camera anytime.'
+              : singleIsbn && canScan
+                ? 'Confirm below, or scan a different book.'
+                : canScan
+                  ? 'Type an ISBN, or switch back to the camera.'
+                  : 'Type or paste an ISBN. Details look up automatically when online.'}
         </Text>
-
-        {canScan && !scanning ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={bulkMode ? 'Scan barcodes' : 'Scan barcode'}
-            onPress={() => {
-              setScanHint(null);
-              setScanning(true);
-            }}
-            style={({ pressed }) => [
-              styles.scanCta,
-              pressed && styles.buttonPressed,
-            ]}>
-            <SymbolView
-              name={{
-                ios: 'barcode.viewfinder',
-                android: 'qr_code_scanner',
-                web: 'qr_code_scanner',
-              }}
-              tintColor={CARD}
-              size={24}
-            />
-            <Text style={styles.scanCtaText}>
-              {bulkMode ? 'Scan barcodes' : 'Scan barcode'}
-            </Text>
-          </Pressable>
-        ) : null}
 
         {scanning ? (
           <>
             <IsbnBarcodeScanner
               onScan={handleScanned}
-              onClose={() => setScanning(false)}
+              onClose={leaveScanner}
+              closeLabel={
+                bulkMode
+                  ? displayIsbns.length > 0
+                    ? 'Done'
+                    : 'Type ISBNs instead'
+                  : 'Type ISBN instead'
+              }
               onInvalid={() => setScanHint('Not an ISBN barcode')}
             />
-            {displayIsbns.length > 0 ? (
-              <Text style={styles.hint}>
-                {displayIsbns.length === 1
-                  ? '1 scanned'
-                  : `${displayIsbns.length} scanned`}
-              </Text>
-            ) : null}
+            <View style={styles.scanMeta}>
+              {bulkMode ? (
+                <Pressable onPress={disableBulk} hitSlop={8}>
+                  <Text style={styles.linkText}>One at a time</Text>
+                </Pressable>
+              ) : (
+                <Pressable
+                  onPress={() => {
+                    enableBulk();
+                    setScanHint(null);
+                  }}
+                  hitSlop={8}>
+                  <Text style={styles.linkText}>Scan several</Text>
+                </Pressable>
+              )}
+              {displayIsbns.length > 0 ? (
+                <Text style={styles.hint}>
+                  {displayIsbns.length === 1
+                    ? '1 scanned'
+                    : `${displayIsbns.length} scanned`}
+                </Text>
+              ) : null}
+            </View>
             {scanHint ? <Text style={styles.hint}>{scanHint}</Text> : null}
           </>
         ) : (
           <View style={styles.fieldBlock}>
+            {canScan ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  bulkMode ? 'Scan barcodes' : 'Scan barcode'
+                }
+                onPress={openScanner}
+                style={({ pressed }) => [
+                  styles.scanReturn,
+                  pressed && styles.buttonPressed,
+                ]}>
+                <SymbolView
+                  name={{
+                    ios: 'barcode.viewfinder',
+                    android: 'qr_code_scanner',
+                    web: 'qr_code_scanner',
+                  }}
+                  tintColor={ACCENT}
+                  size={20}
+                />
+                <Text style={styles.scanReturnText}>
+                  {bulkMode ? 'Back to scanner' : 'Scan barcode instead'}
+                </Text>
+              </Pressable>
+            ) : null}
+
             <View style={styles.fieldHeader}>
               <Text style={styles.label}>{bulkMode ? 'ISBNs' : 'ISBN'}</Text>
               <Pressable
@@ -693,6 +736,7 @@ export default function AddScreen() {
                 multiline
                 textAlignVertical="top"
                 style={[styles.input, styles.bulkInput]}
+                autoFocus={!canScan}
               />
             ) : (
               <TextInput
@@ -705,6 +749,7 @@ export default function AddScreen() {
                 keyboardType="default"
                 returnKeyType="done"
                 style={styles.input}
+                autoFocus={!canScan || Boolean(paramIsbn)}
               />
             )}
 
@@ -893,12 +938,16 @@ export default function AddScreen() {
           </>
         ) : null}
 
-        <Pressable
-          onPress={() => router.push('/discovery')}
-          style={styles.discoveryLink}
-          hitSlop={8}>
-          <Text style={styles.linkText}>Looking for a title instead? Search Discovery</Text>
-        </Pressable>
+        {!scanning ? (
+          <Pressable
+            onPress={() => router.push('/discovery')}
+            style={styles.discoveryLink}
+            hitSlop={8}>
+            <Text style={styles.linkText}>
+              Looking for a title instead? Search Discovery
+            </Text>
+          </Pressable>
+        ) : null}
       </ScrollView>
 
       {hasSaveActions ? (
@@ -918,7 +967,7 @@ export default function AddScreen() {
                 addableIsbns.length === 0 && styles.buttonDisabled,
               ]}>
               {saving ? (
-                <ActivityIndicator color={CARD} />
+                <ActivityIndicator color={ON_ACCENT} />
               ) : (
                 <Text style={styles.buttonPrimaryText}>
                   {addableIsbns.length > 0
@@ -942,7 +991,7 @@ export default function AddScreen() {
                     styles.buttonDisabled,
                 ]}>
                 {saving ? (
-                  <ActivityIndicator color={CARD} />
+                  <ActivityIndicator color={ON_ACCENT} />
                 ) : (
                   <Text style={styles.buttonPrimaryText}>Save to library</Text>
                 )}
@@ -970,7 +1019,7 @@ export default function AddScreen() {
                 (pressed || saving) && styles.buttonPressed,
               ]}>
               {saving ? (
-                <ActivityIndicator color={CARD} />
+                <ActivityIndicator color={ON_ACCENT} />
               ) : (
                 <Text style={styles.buttonPrimaryText}>Save to library</Text>
               )}
@@ -1096,20 +1145,28 @@ const styles = StyleSheet.create({
     color: MUTED,
     lineHeight: 22,
   },
-  scanCta: {
+  scanReturn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
-    backgroundColor: ACCENT,
-    borderRadius: 14,
-    paddingVertical: 16,
-    paddingHorizontal: 18,
+    gap: 8,
+    backgroundColor: CARD,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: BORDER,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
   },
-  scanCtaText: {
-    color: CARD,
-    fontSize: 17,
-    fontWeight: '700',
+  scanReturnText: {
+    color: ACCENT,
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  scanMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
   },
   fieldBlock: {
     gap: 8,
@@ -1229,7 +1286,7 @@ const styles = StyleSheet.create({
     color: INK,
   },
   statusChipTextActive: {
-    color: CARD,
+    color: ON_ACCENT,
   },
   batchList: {
     gap: 8,
@@ -1274,7 +1331,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   miniButtonPrimaryText: {
-    color: CARD,
+    color: ON_ACCENT,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -1314,7 +1371,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
   },
   buttonPrimaryText: {
-    color: CARD,
+    color: ON_ACCENT,
     fontSize: 16,
     fontWeight: '700',
   },

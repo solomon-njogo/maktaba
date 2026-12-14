@@ -330,6 +330,17 @@ export async function pendingIsbnSet(): Promise<Set<string>> {
   return new Set(ops.map((op) => op.isbn));
 }
 
+export async function getMeta(key: string): Promise<string | undefined> {
+  return withDb(async (db) => {
+    const row = await db.get("meta", key);
+    return typeof row?.value === "string" ? row.value : undefined;
+  });
+}
+
+export async function setMeta(key: string, value: string): Promise<void> {
+  await withDb((db) => db.put("meta", { key, value }));
+}
+
 export async function getLastSyncedAt(): Promise<number | undefined> {
   return withDb(async (db) => {
     const row = await db.get("meta", "lastSyncedAt");
