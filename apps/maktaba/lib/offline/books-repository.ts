@@ -81,7 +81,38 @@ function applyPatch(book: LocalBook, patch: BookUpdatePayload): LocalBook {
   if (patch.BorrowedUntil !== undefined)
     next.BorrowedUntil = patch.BorrowedUntil || undefined;
 
+  if (patch.TotalPages !== undefined) {
+    next.TotalPages =
+      typeof patch.TotalPages === "number" && patch.TotalPages > 0
+        ? Math.round(patch.TotalPages)
+        : undefined;
+  }
+  if (patch.CurrentPage !== undefined) {
+    next.CurrentPage =
+      typeof patch.CurrentPage === "number" && patch.CurrentPage >= 0
+        ? Math.round(patch.CurrentPage)
+        : undefined;
+  }
+  if (patch.Format !== undefined) next.Format = patch.Format;
+  if (patch.Notes !== undefined) next.Notes = patch.Notes;
+  if (patch.RereadCount !== undefined) next.RereadCount = patch.RereadCount;
+  if (patch.RereadDates !== undefined) next.RereadDates = patch.RereadDates;
+  if (patch.LoanHistory !== undefined) next.LoanHistory = patch.LoanHistory;
+
   if (patch.Borrowed === "No") {
+    if (
+      patch.LoanHistory === undefined &&
+      book.Borrowed === "Yes" &&
+      book.BorrowedBy
+    ) {
+      const record = {
+        id: newOpId(),
+        borrower: book.BorrowedBy,
+        borrowedOn: book.BorrowedOn ?? today(),
+        returnedOn: today(),
+      };
+      next.LoanHistory = [record, ...(book.LoanHistory ?? [])];
+    }
     next.BorrowedBy = undefined;
     next.BorrowedOn = undefined;
     next.BorrowedUntil = undefined;
@@ -137,6 +168,13 @@ function buildUpsertedBook(
     ...previous,
     ...book,
     ISBN: isbn,
+    TotalPages: book.TotalPages ?? previous?.TotalPages,
+    CurrentPage: book.CurrentPage ?? previous?.CurrentPage,
+    Format: book.Format ?? previous?.Format,
+    Notes: book.Notes ?? previous?.Notes,
+    RereadCount: book.RereadCount ?? previous?.RereadCount,
+    RereadDates: book.RereadDates ?? previous?.RereadDates,
+    LoanHistory: book.LoanHistory ?? previous?.LoanHistory,
     pending: false,
     deleted: false,
     inLibrary: true,
@@ -192,6 +230,13 @@ export async function createLocalBook(
       Thumbnail: extras?.Thumbnail?.trim() || existing?.Thumbnail,
       coverUrl:
         extras?.Thumbnail?.trim() || existing?.coverUrl || existing?.Thumbnail,
+      TotalPages: extras?.TotalPages ?? existing?.TotalPages,
+      CurrentPage: extras?.CurrentPage ?? existing?.CurrentPage,
+      Format: extras?.Format ?? existing?.Format,
+      Notes: extras?.Notes ?? existing?.Notes,
+      RereadCount: extras?.RereadCount ?? existing?.RereadCount,
+      RereadDates: extras?.RereadDates ?? existing?.RereadDates,
+      LoanHistory: extras?.LoanHistory ?? existing?.LoanHistory,
       inLibrary: true,
       pending: true,
       deleted: false,

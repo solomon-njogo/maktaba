@@ -5,6 +5,7 @@ import type {
 } from "@/types/books"
 
 export const BOOK_STATUSES = ["To-Buy", "TBR", "Reading", "Done"] as const
+export const ALL_BOOK_STATUSES = ["To-Buy", "TBR", "Reading", "Done", "DNF"] as const
 
 export const STATUS_META: Record<
   BookStatus,
@@ -14,6 +15,7 @@ export const STATUS_META: Record<
   TBR: { label: "TBR", description: "On the shelf, next up" },
   Reading: { label: "Reading", description: "Currently reading" },
   Done: { label: "Done", description: "Finished" },
+  DNF: { label: "DNF", description: "Did not finish" },
 }
 
 export type NextStatusAction = {
@@ -30,6 +32,7 @@ export function nextStatusAction(status: BookStatus): NextStatusAction | null {
     case "Reading":
       return { status: "Done", label: "Mark done" }
     case "Done":
+    case "DNF":
       return null
   }
 }

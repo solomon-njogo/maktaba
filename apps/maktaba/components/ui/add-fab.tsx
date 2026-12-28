@@ -1,45 +1,33 @@
+import { Pressable, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { SymbolView } from 'expo-symbols';
-import { Pressable, StyleSheet } from 'react-native';
-import { usePathname, useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ACCENT, ON_ACCENT } from '@/constants/MaktabaPalette';
-
-const TAB_BAR_HEIGHT = 52;
+import { colors } from '@/constants/theme';
 
 type Props = {
-  /** Extra offset above the tab bar (default accounts for standard tab height). */
-  bottomOffset?: number;
+  onPress: () => void;
+  accessibilityLabel?: string;
+  style?: StyleProp<ViewStyle>;
 };
 
-export function AddFab({ bottomOffset }: Props) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const insets = useSafeAreaInsets();
-  const bottom = bottomOffset ?? insets.bottom + TAB_BAR_HEIGHT + 12;
-
-  if (pathname === '/add' || pathname.startsWith('/add/')) {
-    return null;
-  }
-
+export function Fab({
+  onPress,
+  accessibilityLabel = 'Add book',
+  style,
+}: Props) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Add book"
-      onPress={() => router.push('/add')}
+      accessibilityLabel={accessibilityLabel}
+      onPress={onPress}
       style={({ pressed }) => [
         styles.fab,
-        { bottom },
         pressed && styles.pressed,
+        style,
       ]}>
       <SymbolView
-        name={{
-          ios: 'plus',
-          android: 'add',
-          web: 'add',
-        }}
-        tintColor={ON_ACCENT}
-        size={28}
+        name={{ ios: 'plus', android: 'add', web: 'add' }}
+        tintColor={colors.onInk}
+        size={22}
       />
     </Pressable>
   );
@@ -47,23 +35,15 @@ export function AddFab({ bottomOffset }: Props) {
 
 const styles = StyleSheet.create({
   fab: {
-    position: 'absolute',
-    right: 20,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: ACCENT,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: colors.ink,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#2C2416',
-    shadowOpacity: 0.22,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
-    zIndex: 20,
   },
   pressed: {
-    opacity: 0.9,
+    opacity: 0.85,
     transform: [{ scale: 0.96 }],
   },
 });

@@ -205,6 +205,7 @@ const STATUS_WEIGHTS: Record<BookStatus, number> = {
   Done: 1.35,
   TBR: 1.0,
   "To-Buy": 0.75,
+  DNF: 0.4,
 };
 
 const JUNK_TITLE_PATTERNS: RegExp[] = [
