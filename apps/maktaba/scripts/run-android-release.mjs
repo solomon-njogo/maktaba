@@ -11,7 +11,7 @@
  * - Passes `--no-daemon` so Gradle always inherits env vars and frees RAM afterward.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -19,12 +19,34 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, "..");
 const androidDir = path.join(appRoot, "android");
 
+function invalidateStaleAutolinking(androidRoot) {
+  const cacheFile = path.join(androidRoot, "build", "generated", "autolinking", "autolinking.json");
+  if (!existsSync(cacheFile)) return;
+  try {
+    const parsed = JSON.parse(readFileSync(cacheFile, "utf8"));
+    const stale = Object.values(parsed.dependencies ?? {}).some((dep) => {
+      const sourceDir = dep?.platforms?.android?.sourceDir;
+      return Boolean(sourceDir) && !existsSync(sourceDir);
+    });
+    if (stale) {
+      unlinkSync(cacheFile);
+      console.log(
+        "run-android-release: dropped stale autolinking.json after native module paths moved",
+      );
+    }
+  } catch {
+    unlinkSync(cacheFile);
+  }
+}
+
 if (!existsSync(androidDir)) {
   console.error(
     "run-android-release: android/ directory missing. Run `npx expo prebuild --platform android --no-install` first.",
   );
   process.exit(1);
 }
+
+invalidateStaleAutolinking(androidDir);
 
 const env = { ...process.env };
 

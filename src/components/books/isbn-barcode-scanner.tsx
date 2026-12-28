@@ -1,10 +1,15 @@
 "use client"
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { ImagePlus, ScanText } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { isbnFromBarcode } from "@/lib/isbn"
+import {
+  captureVideoFrame,
+  isbnFromImageFile,
+} from "@/lib/isbn-from-image"
 
 const VIDEO_CONSTRAINTS: MediaStreamConstraints = {
   audio: false,
@@ -31,6 +36,7 @@ type IsbnBarcodeScannerProps = {
   onCancel: () => void
   onError: (message: string) => void
   onInvalid: () => void
+  onNoIsbn?: () => void
   /** Label for leaving the scanner (manual entry escape hatch). */
   cancelLabel?: string
 }
@@ -77,20 +83,56 @@ export function IsbnBarcodeScanner({
   onCancel,
   onError,
   onInvalid,
+  onNoIsbn,
   cancelLabel = "Type ISBN instead",
 }: IsbnBarcodeScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
   const onDetectRef = useRef(onDetect)
   const onErrorRef = useRef(onError)
   const onInvalidRef = useRef(onInvalid)
+  const onNoIsbnRef = useRef(onNoIsbn)
+  const readingRef = useRef(false)
 
   useEffect(() => {
     onDetectRef.current = onDetect
     onErrorRef.current = onError
     onInvalidRef.current = onInvalid
-  }, [onDetect, onError, onInvalid])
+    onNoIsbnRef.current = onNoIsbn
+  }, [onDetect, onError, onInvalid, onNoIsbn])
 
   const [status, setStatus] = useState<"starting" | "live" | "error">("starting")
+  const [reading, setReading] = useState(false)
+
+  async function readIsbnFromFile(file: Blob) {
+    if (readingRef.current) return
+    readingRef.current = true
+    setReading(true)
+    try {
+      const isbn = await isbnFromImageFile(file)
+      if (!isbn) {
+        onNoIsbnRef.current?.()
+        return
+      }
+      onDetectRef.current(isbn)
+    } catch {
+      onNoIsbnRef.current?.()
+    } finally {
+      readingRef.current = false
+      setReading(false)
+    }
+  }
+
+  async function handleReadPage() {
+    const video = videoRef.current
+    if (!video || status !== "live") return
+    const frame = await captureVideoFrame(video)
+    if (!frame) {
+      onNoIsbnRef.current?.()
+      return
+    }
+    await readIsbnFromFile(frame)
+  }
 
   useEffect(() => {
     const preview = videoRef.current
@@ -247,7 +289,7 @@ export function IsbnBarcodeScanner({
           autoPlay
         />
         <div
-          className="pointer-events-none absolute inset-[18%] rounded-lg border-2 border-white/80 shadow-[0_0_0_9999px_rgb(0_0_0_/_0.35)]"
+          className="pointer-events-none absolute inset-x-[12%] top-[12%] bottom-[18%] rounded-lg border-2 border-white/80 shadow-[0_0_0_9999px_rgb(0_0_0_/_0.35)] sm:inset-[16%]"
           aria-hidden
         />
         {status === "starting" ? (
@@ -258,19 +300,58 @@ export function IsbnBarcodeScanner({
             </p>
           </div>
         ) : null}
-        <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 bg-gradient-to-t from-black/70 to-transparent px-4 pb-4 pt-10">
-          <p className="text-sm font-medium text-white">
-            Hold steady over the barcode
-          </p>
-          <Button
-            type="button"
-            variant="secondary"
-            className="h-touch w-full border-0 bg-white/20 text-white hover:bg-white/30 md:h-8 md:w-auto"
-            onClick={onCancel}
-          >
-            {cancelLabel}
-          </Button>
-        </div>
+        {reading ? (
+          <div className="absolute inset-0 flex items-center justify-center bg-black/50">
+            <p className="flex items-center gap-2 text-sm text-white">
+              <Spinner />
+              Reading ISBN…
+            </p>
+          </div>
+        ) : null}
+        <p className="pointer-events-none absolute inset-x-4 bottom-3 text-center text-sm font-medium text-white">
+          Hold steady over the barcode, or photograph the ISBN page
+        </p>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          className="sr-only"
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            event.target.value = ""
+            if (file) void readIsbnFromFile(file)
+          }}
+        />
+      </div>
+      <div className="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap">
+        <Button
+          type="button"
+          variant="outline"
+          className="h-touch w-full sm:w-auto md:h-8"
+          disabled={reading || status !== "live"}
+          onClick={() => void handleReadPage()}
+        >
+          <ScanText data-icon="inline-start" />
+          Read page
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          className="h-touch w-full sm:w-auto md:h-8"
+          disabled={reading}
+          onClick={() => fileRef.current?.click()}
+        >
+          <ImagePlus data-icon="inline-start" />
+          From gallery
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          className="h-touch w-full sm:w-auto md:h-8"
+          onClick={onCancel}
+        >
+          {cancelLabel}
+        </Button>
       </div>
     </div>
   )

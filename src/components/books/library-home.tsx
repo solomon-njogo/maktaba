@@ -165,7 +165,7 @@ function ReadingCard({ book }: { book: LocalBook }) {
   }
 
   return (
-    <article className="rounded-2xl bg-card/80 p-3 shadow-[0_12px_40px_-18px_oklch(0.35_0.03_70/0.45)] ring-1 ring-foreground/10 backdrop-blur-xl sm:p-4">
+    <article className="rounded-2xl bg-card/80 p-3 shadow-[0_12px_40px_-18px_rgb(0_0_0/0.16)] ring-1 ring-foreground/10 backdrop-blur-xl sm:p-4">
       <div className="flex items-start gap-3 sm:gap-4">
         <CoverFrame book={book} sizes="80px" className="w-16 shrink-0 sm:w-20" />
         <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
@@ -266,7 +266,7 @@ function StartReadingCard({ books }: { books: LocalBook[] }) {
         render={
           <Button
             variant="outline"
-            className="h-auto w-full justify-start rounded-2xl bg-card/80 px-3 py-4 text-left whitespace-normal shadow-[0_12px_40px_-18px_oklch(0.35_0.03_70/0.45)] ring-1 ring-foreground/10 backdrop-blur-xl hover:bg-card sm:px-4 md:h-auto"
+            className="h-auto w-full justify-start rounded-2xl bg-card/80 px-3 py-4 text-left whitespace-normal shadow-[0_12px_40px_-18px_rgb(0_0_0/0.16)] ring-1 ring-foreground/10 backdrop-blur-xl hover:bg-card sm:px-4 md:h-auto"
           />
         }
       >

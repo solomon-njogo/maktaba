@@ -1,6 +1,6 @@
 import { Image, StyleSheet, Text, View } from 'react-native';
 
-import { BORDER, MUTED, PAPER } from '@/constants/MaktabaPalette';
+import { theme } from '@/constants/design-system';
 
 type CoverSource = {
   uri?: string | null;
@@ -80,22 +80,22 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     borderRadius: 6,
-    backgroundColor: PAPER,
+    backgroundColor: theme.color.paper,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER,
+    borderColor: theme.color.border,
   },
   placeholder: {
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: PAPER,
+    backgroundColor: theme.color.paper,
     borderWidth: 1,
-    borderColor: BORDER,
+    borderColor: theme.color.border,
     borderRadius: 6,
   },
   placeholderText: {
     fontSize: 8,
     fontWeight: '600',
-    color: MUTED,
+    color: theme.color.muted,
     textTransform: 'uppercase',
   },
 });

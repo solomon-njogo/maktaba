@@ -7,6 +7,9 @@ const {
 const APPLY_MARKER = "windows-cmake-short-path.gradle";
 const APPLY_LINE =
   'apply from: new File(settingsDir, "../scripts/windows-cmake-short-path.gradle")';
+const AUTOLINKING_MARKER = "invalidate-stale-autolinking.gradle";
+const AUTOLINKING_LINE =
+  'apply from: new File(settingsDir, "../scripts/invalidate-stale-autolinking.gradle")';
 
 const CMAKE_VERSION_KEY = "android.cmakeVersion";
 const CMAKE_VERSION_VALUE = "3.31.6";
@@ -19,11 +22,26 @@ const STAGING_BLOCK = `    // Windows MAX_PATH: keep app CMake staging short und
     }`;
 
 /**
- * Persist Windows CMake long-path fixes across `expo prebuild`.
- * No-op on non-Windows so EAS/Linux prebuild stays on AGP's default CMake.
+ * Persist native Gradle fixes across `expo prebuild`.
+ * Autolinking cache invalidation always applies. Windows CMake long-path
+ * fixes are skipped on non-Windows so EAS/Linux prebuild stays on AGP defaults.
  * @param {import('@expo/config-plugins').ConfigPlugin.Config} config
  */
 function withWindowsCmakeShortPath(config) {
+  config = withSettingsGradle(config, (cfg) => {
+    if (cfg.modResults.language !== "groovy") return cfg;
+    if (!cfg.modResults.contents.includes(AUTOLINKING_MARKER)) {
+      cfg.modResults.contents = cfg.modResults.contents.replace(
+        /extensions\.configure\(com\.facebook\.react\.ReactSettingsExtension\)/,
+        `${AUTOLINKING_LINE}\n\nextensions.configure(com.facebook.react.ReactSettingsExtension)`,
+      );
+      if (!cfg.modResults.contents.includes(AUTOLINKING_MARKER)) {
+        cfg.modResults.contents = `${cfg.modResults.contents.trimEnd()}\n\n${AUTOLINKING_LINE}\n`;
+      }
+    }
+    return cfg;
+  });
+
   if (process.platform !== "win32") {
     return config;
   }

@@ -12,14 +12,7 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { usePendingQueue } from '@/components/library-provider';
-import {
-  ACCENT,
-  BORDER,
-  CARD,
-  INK,
-  MUTED,
-  PAPER,
-} from '@/constants/MaktabaPalette';
+import { theme } from '@/constants/design-system';
 import {
   clearQueuedOps,
   dropQueuedOp,
@@ -27,6 +20,8 @@ import {
 } from '@/lib/offline/books-repository';
 import { retryOutboxNow } from '@/lib/offline/sync';
 import type { BookCreatePayload, OutboxOp, OutboxOpType } from '@/lib/offline/types';
+
+const { color, type, space, radius, presets } = theme;
 
 const OP_LABEL: Record<OutboxOpType, string> = {
   create: 'Add',
@@ -319,7 +314,7 @@ export default function PendingScreen() {
         <View style={styles.statusRow}>
           {syncing ? (
             <View style={styles.statusChip}>
-              <ActivityIndicator color={MUTED} size="small" />
+              <ActivityIndicator color={color.muted} size="small" />
               <Text style={styles.statusText}>Syncing…</Text>
             </View>
           ) : null}
@@ -348,7 +343,7 @@ export default function PendingScreen() {
             ]}>
             {syncing ? (
               <>
-                <ActivityIndicator color={PAPER} size="small" />
+                <ActivityIndicator color={color.onAccent} size="small" />
                 <Text style={styles.primaryBtnText}>Syncing…</Text>
               </>
             ) : (
@@ -374,7 +369,7 @@ export default function PendingScreen() {
     <View style={[styles.root, { paddingTop: insets.top + 8 }]}>
       {!ready ? (
         <View style={styles.loadingRow}>
-          <ActivityIndicator color={MUTED} />
+          <ActivityIndicator color={color.muted} />
           <Text style={styles.loadingText}>Loading queue…</Text>
         </View>
       ) : ops.length === 0 ? (
@@ -421,124 +416,113 @@ export default function PendingScreen() {
 
 const styles = StyleSheet.create({
   root: {
-    flex: 1,
-    backgroundColor: PAPER,
+    ...presets.surface.screen,
   },
   listContent: {
-    paddingHorizontal: 20,
+    paddingHorizontal: space.gutter,
   },
   headerBlock: {
-    paddingHorizontal: 20,
-    paddingBottom: 16,
-    gap: 8,
+    paddingHorizontal: space.gutter,
+    paddingBottom: space.lg,
+    gap: space.sm,
   },
   subtitle: {
-    fontSize: 15,
-    color: MUTED,
+    ...type.secondary,
     lineHeight: 22,
   },
   statusRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 8,
+    gap: space.sm,
   },
   statusChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: space.sm,
   },
   statusText: {
-    fontSize: 14,
-    color: MUTED,
+    ...type.footnote,
   },
   globalError: {
-    fontSize: 14,
-    color: '#8B3A3A',
+    ...type.footnote,
+    color: color.ink,
   },
   headerActions: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 10,
-    marginTop: 4,
+    marginTop: space.xs,
   },
   primaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    backgroundColor: ACCENT,
+    gap: space.sm,
+    ...presets.control.primary,
     paddingVertical: 10,
-    paddingHorizontal: 16,
+    paddingHorizontal: space.lg,
     borderRadius: 10,
+    minHeight: undefined,
   },
   primaryBtnText: {
-    color: PAPER,
-    fontSize: 15,
-    fontWeight: '600',
+    ...presets.control.primaryText,
   },
   secondaryBtn: {
+    ...presets.control.secondary,
     paddingVertical: 10,
-    paddingHorizontal: 16,
+    paddingHorizontal: space.lg,
     borderRadius: 10,
-    borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: CARD,
+    minHeight: undefined,
   },
   secondaryBtnText: {
-    color: INK,
-    fontSize: 15,
+    ...presets.control.secondaryText,
     fontWeight: '500',
   },
   loadingRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 20,
-    paddingTop: 16,
+    paddingHorizontal: space.gutter,
+    paddingTop: space.lg,
   },
   loadingText: {
-    fontSize: 15,
-    color: MUTED,
+    ...type.secondary,
   },
   emptyWrap: {
     flex: 1,
     paddingHorizontal: 0,
   },
   emptyCard: {
-    marginHorizontal: 20,
+    marginHorizontal: space.gutter,
     borderWidth: 1,
-    borderColor: BORDER,
+    borderColor: color.border,
     borderStyle: 'dashed',
-    borderRadius: 12,
+    borderRadius: radius.control,
     padding: 24,
-    backgroundColor: CARD,
+    backgroundColor: color.card,
     alignItems: 'center',
   },
   emptyTitle: {
     fontSize: 18,
     fontWeight: '600',
-    color: INK,
-    marginBottom: 8,
+    color: color.ink,
+    marginBottom: space.sm,
     textAlign: 'center',
   },
   emptyBody: {
-    fontSize: 15,
-    color: MUTED,
+    ...type.secondary,
     textAlign: 'center',
     lineHeight: 22,
   },
   itemCard: {
-    backgroundColor: CARD,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 14,
-    marginBottom: 12,
+    ...presets.surface.card,
+    padding: space.row,
+    marginBottom: space.md,
   },
   itemHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: space.md,
     marginBottom: 10,
   },
   itemHeading: {
@@ -546,21 +530,19 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   itemTitle: {
-    fontSize: 17,
+    ...type.body,
     fontWeight: '600',
-    color: INK,
-    marginBottom: 4,
+    marginBottom: space.xs,
   },
   itemTitleLink: {
-    fontSize: 17,
+    ...type.body,
     fontWeight: '600',
-    color: INK,
+    color: color.ink,
     textDecorationLine: 'underline',
-    marginBottom: 4,
+    marginBottom: space.xs,
   },
   itemAuthor: {
-    fontSize: 14,
-    color: MUTED,
+    ...type.footnote,
   },
   badges: {
     flexDirection: 'row',
@@ -571,81 +553,80 @@ const styles = StyleSheet.create({
   },
   badge: {
     borderWidth: 1,
-    borderColor: BORDER,
+    borderColor: color.border,
     borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xs,
   },
   badgeText: {
-    fontSize: 12,
+    ...type.caption,
     fontWeight: '500',
-    color: MUTED,
   },
   badgeDanger: {
-    borderColor: '#E5C4C4',
-    backgroundColor: '#FDF5F5',
+    borderColor: color.ink,
+    backgroundColor: color.paper,
   },
   badgeDangerText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#8B3A3A',
+    ...type.caption,
+    color: color.ink,
   },
   itemMeta: {
-    gap: 4,
-    marginBottom: 12,
+    gap: space.xs,
+    marginBottom: space.md,
   },
   metaLine: {
-    fontSize: 12,
-    color: MUTED,
+    ...type.caption,
+    fontWeight: '500',
     lineHeight: 18,
   },
   errorLine: {
-    fontSize: 12,
-    color: '#8B3A3A',
+    ...type.caption,
+    fontWeight: '500',
+    color: color.ink,
     lineHeight: 18,
   },
   itemActions: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 8,
+    gap: space.sm,
   },
   iconBtn: {
     minWidth: 40,
     minHeight: 40,
-    borderRadius: 8,
+    borderRadius: radius.chip,
     borderWidth: 1,
-    borderColor: BORDER,
+    borderColor: color.border,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: PAPER,
+    backgroundColor: color.paper,
   },
   iconBtnText: {
     fontSize: 18,
-    color: INK,
+    color: color.ink,
   },
   actionBtn: {
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 8,
+    paddingVertical: space.sm,
+    paddingHorizontal: space.md,
+    borderRadius: radius.chip,
     borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: PAPER,
+    borderColor: color.border,
+    backgroundColor: color.paper,
   },
   actionBtnText: {
-    fontSize: 14,
+    ...type.footnote,
     fontWeight: '500',
-    color: INK,
+    color: color.ink,
   },
   dropBtn: {
     marginLeft: 'auto',
-    borderColor: '#E5C4C4',
-    backgroundColor: '#FDF5F5',
+    borderColor: color.ink,
+    backgroundColor: color.paper,
   },
   dropBtnText: {
-    fontSize: 14,
+    ...type.footnote,
     fontWeight: '600',
-    color: '#8B3A3A',
+    color: color.ink,
   },
   btnDisabled: {
     opacity: 0.45,

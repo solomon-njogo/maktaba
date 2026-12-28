@@ -1,7 +1,7 @@
 import { StyleSheet } from 'react-native';
 
 import { Text, View } from '@/components/Themed';
-import Colors from '@/constants/Colors';
+import { theme } from '@/constants/design-system';
 
 type Props = {
   title: string;
@@ -12,7 +12,9 @@ export default function PlaceholderScreen({ title, description }: Props) {
   return (
     <View style={styles.container}>
       <Text style={styles.title}>{title}</Text>
-      <Text style={styles.description} lightColor={Colors.light.mutedText}>
+      <Text
+        style={styles.description}
+        lightColor={theme.color.muted}>
         {description}
       </Text>
     </View>
@@ -21,16 +23,17 @@ export default function PlaceholderScreen({ title, description }: Props) {
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
-    paddingHorizontal: 20,
+    ...theme.presets.surface.screen,
+    paddingHorizontal: theme.space.gutter,
     paddingTop: 24,
-    gap: 8,
+    gap: theme.space.sm,
   },
   title: {
+    ...theme.type.title,
     fontSize: 28,
-    fontWeight: '600',
   },
   description: {
+    ...theme.type.body,
     fontSize: 16,
     lineHeight: 24,
   },

@@ -10,19 +10,12 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import {
-  ACCENT,
-  ACCENT_SOFT,
-  BORDER,
-  CARD,
-  INK,
-  MUTED,
-  ON_ACCENT,
-  PAPER,
-  STATUS_COLORS,
-} from '@/constants/MaktabaPalette';
+import { BrandWordmark } from '@/components/ui/brand-wordmark';
+import { theme } from '@/constants/design-system';
 import { BOOK_STATUSES, STATUS_META } from '@/lib/status';
 import type { BookStatus } from '@/types/books';
+
+const { color, type, space, radius, presets, STATUS_COLORS } = theme;
 
 function Section({
   title,
@@ -46,15 +39,15 @@ function Section({
   );
 }
 
-function Swatch({ name, color }: { name: string; color: string }) {
+function Swatch({ name, swatch }: { name: string; swatch: string }) {
   return (
     <View style={styles.swatch}>
-      <View style={[styles.swatchChip, { backgroundColor: color }]} />
+      <View style={[styles.swatchChip, { backgroundColor: swatch }]} />
       <Text style={styles.swatchLabel} numberOfLines={1}>
         {name}
       </Text>
       <Text style={styles.swatchHex} numberOfLines={1}>
-        {color}
+        {swatch}
       </Text>
     </View>
   );
@@ -84,10 +77,14 @@ function StatusSwatch({
 }
 
 function StatusChip({ status }: { status: BookStatus }) {
-  const { background, foreground } = STATUS_COLORS[status];
+  const tokens = STATUS_COLORS[status];
   return (
-    <View style={[styles.statusChip, { backgroundColor: background, borderColor: background }]}>
-      <Text style={[styles.statusChipText, { color: foreground }]}>
+    <View
+      style={[
+        styles.statusChip,
+        { backgroundColor: tokens.background, borderColor: tokens.background },
+      ]}>
+      <Text style={[styles.statusChipText, { color: tokens.foreground }]}>
         {STATUS_META[status].label}
       </Text>
     </View>
@@ -96,7 +93,7 @@ function StatusChip({ status }: { status: BookStatus }) {
 
 function BookRowSample() {
   const status: BookStatus = 'Reading';
-  const { background, foreground } = STATUS_COLORS[status];
+  const tokens = STATUS_COLORS[status];
   return (
     <View style={styles.bookRow}>
       <View style={styles.bookRowText}>
@@ -110,9 +107,11 @@ function BookRowSample() {
       <View
         style={[
           styles.bookRowPill,
-          { backgroundColor: background, borderColor: background },
+          { backgroundColor: tokens.background, borderColor: tokens.background },
         ]}>
-        <Text style={[styles.bookRowStatus, { color: foreground }]}>{status}</Text>
+        <Text style={[styles.bookRowStatus, { color: tokens.foreground }]}>
+          {status}
+        </Text>
       </View>
     </View>
   );
@@ -123,14 +122,14 @@ export default function DesignSystemScreen() {
   const [isbn, setIsbn] = useState('');
 
   const surfaceSwatches = [
-    { name: 'PAPER', color: PAPER },
-    { name: 'INK', color: INK },
-    { name: 'MUTED', color: MUTED },
-    { name: 'CARD', color: CARD },
-    { name: 'BORDER', color: BORDER },
-    { name: 'ACCENT', color: ACCENT },
-    { name: 'ACCENT_SOFT', color: ACCENT_SOFT },
-    { name: 'ON_ACCENT', color: ON_ACCENT },
+    { name: 'paper', swatch: color.paper },
+    { name: 'ink', swatch: color.ink },
+    { name: 'muted', swatch: color.muted },
+    { name: 'card', swatch: color.card },
+    { name: 'border', swatch: color.border },
+    { name: 'accent', swatch: color.accent },
+    { name: 'accentSoft', swatch: color.accentSoft },
+    { name: 'onAccent', swatch: color.onAccent },
   ] as const;
 
   return (
@@ -138,16 +137,18 @@ export default function DesignSystemScreen() {
       style={styles.root}
       contentContainerStyle={[
         styles.content,
-        { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 32 },
+        {
+          paddingTop: insets.top + space.md,
+          paddingBottom: insets.bottom + 32,
+        },
       ]}
       keyboardShouldPersistTaps="handled">
       <View style={styles.pageHeader}>
-        <Text style={styles.brand}>Maktaba</Text>
+        <BrandWordmark />
         <Text style={styles.h1}>Design system</Text>
         <Text style={styles.lead}>
-          Native token lab for the warm light shell — palette, type, controls, and
-          library composites. Use MaktabaPalette and STATUS_COLORS instead of ad hoc
-          hex values.
+          Parent tokens live in constants/design-system. Screens and components
+          inherit by spreading theme.type, theme.space, and theme.presets.
         </Text>
       </View>
 
@@ -155,11 +156,11 @@ export default function DesignSystemScreen() {
 
       <Section
         title="Color"
-        description="Canvas, ink, surfaces, and status chips.">
+        description="White canvas, black ink, system gray fills. Status is fill weight.">
         <Text style={styles.subLabel}>Surfaces</Text>
         <View style={styles.swatchGrid}>
           {surfaceSwatches.map((item) => (
-            <Swatch key={item.name} name={item.name} color={item.color} />
+            <Swatch key={item.name} name={item.name} swatch={item.swatch} />
           ))}
         </View>
         <Text style={[styles.subLabel, styles.subLabelSpaced]}>Status</Text>
@@ -183,19 +184,21 @@ export default function DesignSystemScreen() {
         </View>
       </Section>
 
-      <Section title="Type" description="System UI type; Space Mono for ISBNs.">
+      <Section
+        title="Type"
+        description="theme.type — largeTitle, title, body, footnote. Mono for ISBNs.">
         <View style={styles.typeCard}>
-          <Text style={styles.h1Sample}>Heading 1 — Library titles</Text>
-          <Text style={styles.h2Sample}>Heading 2 — Screen headers</Text>
+          <Text style={styles.h1Sample}>Large title</Text>
+          <Text style={styles.h2Sample}>Title</Text>
           <Text style={styles.bodySample}>
-            Body copy on PAPER. Use MUTED for supporting lines and keep tap targets
-            at least 44pt on primary actions.
+            Body sits on white. Secondary lines use system gray. Primary actions
+            are black fills with white type, at least 44pt tall.
           </Text>
           <Text style={styles.monoSample}>ISBN 978-0-00-000000-0</Text>
         </View>
       </Section>
 
-      <Section title="Controls" description="Buttons, chips, fields, and alerts.">
+      <Section title="Controls" description="theme.presets.control">
         <Text style={styles.subLabel}>Buttons</Text>
         <View style={styles.buttonRow}>
           <Pressable
@@ -256,7 +259,7 @@ export default function DesignSystemScreen() {
           value={isbn}
           onChangeText={setIsbn}
           placeholder="978…"
-          placeholderTextColor={MUTED}
+          placeholderTextColor={color.muted}
           autoCapitalize="none"
           autoCorrect={false}
           style={styles.input}
@@ -269,7 +272,10 @@ export default function DesignSystemScreen() {
             Alert.alert(
               'Remove this title?',
               'Soft-deleted books stay hidden for 30 days, then are removed permanently.',
-              [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive' }]
+              [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Remove', style: 'destructive' },
+              ]
             )
           }
           style={({ pressed }) => [
@@ -293,70 +299,52 @@ export default function DesignSystemScreen() {
 
 const styles = StyleSheet.create({
   root: {
-    flex: 1,
-    backgroundColor: PAPER,
+    ...presets.surface.screen,
   },
   content: {
-    paddingHorizontal: 20,
+    paddingHorizontal: space.gutter,
     gap: 36,
   },
   pageHeader: {
-    gap: 8,
-  },
-  brand: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: MUTED,
-    textTransform: 'uppercase',
-    letterSpacing: 1.2,
+    gap: space.sm,
   },
   h1: {
-    fontSize: 32,
-    fontWeight: '700',
-    color: INK,
-    letterSpacing: -0.5,
+    ...type.largeTitle,
   },
   lead: {
-    fontSize: 15,
-    lineHeight: 22,
-    color: MUTED,
+    ...type.body,
+    color: color.muted,
     maxWidth: 480,
   },
   divider: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: BORDER,
-    marginTop: -20,
+    backgroundColor: color.border,
+    marginTop: -space.gutter,
   },
   section: {
-    gap: 14,
+    gap: space.row,
   },
   sectionHeader: {
-    gap: 4,
+    gap: space.xs,
   },
   sectionTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: INK,
+    ...type.title,
   },
   sectionDescription: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: MUTED,
+    ...type.secondary,
   },
   subLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: MUTED,
+    ...type.caption,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
   subLabelSpaced: {
-    marginTop: 4,
+    marginTop: space.xs,
   },
   swatchGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 12,
+    gap: space.md,
   },
   swatch: {
     width: '30%',
@@ -366,12 +354,12 @@ const styles = StyleSheet.create({
   },
   swatchChip: {
     height: 56,
-    borderRadius: 10,
+    borderRadius: radius.control,
     borderWidth: 1,
-    borderColor: BORDER,
+    borderColor: color.border,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 8,
+    paddingHorizontal: space.sm,
   },
   swatchStatusLabel: {
     fontSize: 11,
@@ -380,40 +368,30 @@ const styles = StyleSheet.create({
   swatchLabel: {
     fontSize: 11,
     fontWeight: '600',
-    color: INK,
+    color: color.ink,
   },
   swatchHex: {
     fontSize: 10,
     fontFamily: 'SpaceMono',
-    color: MUTED,
+    color: color.muted,
   },
   typeCard: {
-    backgroundColor: CARD,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 16,
-    gap: 12,
+    ...presets.surface.card,
+    padding: space.lg,
+    gap: space.md,
   },
   h1Sample: {
-    fontSize: 28,
-    fontWeight: '700',
-    color: INK,
+    ...type.largeTitle,
   },
   h2Sample: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: INK,
+    ...type.title,
   },
   bodySample: {
-    fontSize: 16,
-    lineHeight: 24,
-    color: INK,
+    ...type.body,
   },
   monoSample: {
-    fontSize: 14,
+    ...type.footnote,
     fontFamily: 'SpaceMono',
-    color: MUTED,
   },
   buttonRow: {
     flexDirection: 'row',
@@ -421,44 +399,29 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   button: {
-    borderRadius: 10,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    minHeight: 44,
-    justifyContent: 'center',
-    alignItems: 'center',
+    ...presets.control.base,
   },
   buttonPrimary: {
-    backgroundColor: ACCENT,
+    ...presets.control.primary,
   },
   buttonSecondary: {
-    backgroundColor: CARD,
-    borderWidth: 1,
-    borderColor: BORDER,
+    ...presets.control.secondary,
   },
   buttonOutline: {
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: BORDER,
+    ...presets.control.outline,
   },
   buttonAlert: {
     alignSelf: 'flex-start',
-    marginTop: 4,
+    marginTop: space.xs,
   },
   buttonPrimaryText: {
-    color: ON_ACCENT,
-    fontSize: 15,
-    fontWeight: '600',
+    ...presets.control.primaryText,
   },
   buttonSecondaryText: {
-    color: INK,
-    fontSize: 15,
-    fontWeight: '600',
+    ...presets.control.secondaryText,
   },
   buttonOutlineText: {
-    color: INK,
-    fontSize: 15,
-    fontWeight: '600',
+    ...presets.control.outlineText,
   },
   buttonPressed: {
     opacity: 0.88,
@@ -466,68 +429,52 @@ const styles = StyleSheet.create({
   chipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: space.sm,
   },
   statusChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderRadius: radius.chip,
     borderWidth: 1,
   },
   statusChipText: {
-    fontSize: 13,
-    fontWeight: '600',
+    ...type.label,
   },
   fieldLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: MUTED,
+    ...type.label,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
     marginBottom: 6,
   },
   input: {
-    backgroundColor: CARD,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
-    color: INK,
+    ...presets.control.field,
   },
   bookRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    backgroundColor: CARD,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 14,
+    gap: space.md,
+    ...presets.surface.card,
+    padding: space.row,
   },
   bookRowText: {
     flex: 1,
     minWidth: 0,
   },
   bookRowTitle: {
-    fontSize: 17,
+    ...type.body,
     fontWeight: '600',
-    color: INK,
     marginBottom: 2,
   },
   bookRowAuthor: {
-    fontSize: 14,
-    color: MUTED,
+    ...type.footnote,
   },
   bookRowPill: {
     paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
+    paddingVertical: space.xs,
+    borderRadius: radius.chip,
     borderWidth: 1,
   },
   bookRowStatus: {
-    fontSize: 12,
-    fontWeight: '600',
+    ...type.caption,
   },
 });

@@ -19,16 +19,7 @@ import { ReadlistRow } from '@/components/ui/readlist-row';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { Section } from '@/components/ui/section';
 import { StatusShelfCard } from '@/components/ui/status-shelf-card';
-import {
-  ACCENT,
-  BORDER,
-  CARD,
-  INK,
-  MUTED,
-  ON_ACCENT,
-  PAPER,
-  STATUS_COLORS,
-} from '@/constants/MaktabaPalette';
+import { theme } from '@/constants/design-system';
 import type { LocalBook } from '@/lib/offline/types';
 import {
   bookMatchesQuery,
@@ -39,6 +30,8 @@ import {
   libraryViewForFilters,
   libraryViews,
 } from '@/lib/shelf';
+
+const { color, type, space, radius, presets, STATUS_COLORS } = theme;
 
 type Props = {
   title?: string;
@@ -137,7 +130,7 @@ export default function LibraryScreen({
 
   if (!isOverview) {
     return (
-      <View style={[styles.root, { paddingBottom: insets.bottom + 16 }]}>
+      <View style={[styles.root, { paddingBottom: insets.bottom + 168 }]}>
         <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
           {title ? <Text style={styles.shelfTitle}>{title}</Text> : null}
           <Text style={styles.description}>{description}</Text>
@@ -177,7 +170,7 @@ export default function LibraryScreen({
             value={query}
             onChangeText={setQuery}
             placeholder="Search title, author, ISBN…"
-            placeholderTextColor={MUTED}
+            placeholderTextColor={color.muted}
             autoCapitalize="none"
             autoCorrect={false}
             clearButtonMode="while-editing"
@@ -198,7 +191,7 @@ export default function LibraryScreen({
 
         {!ready || (status.syncing && allBooks.length === 0) ? (
           <View style={styles.centered}>
-            <ActivityIndicator color={ACCENT} />
+            <ActivityIndicator color={color.accent} />
             <Text style={styles.muted}>Loading library…</Text>
           </View>
         ) : visibleBooks.length === 0 ? (
@@ -209,8 +202,8 @@ export default function LibraryScreen({
               <RefreshControl
                 refreshing={refreshing || status.syncing}
                 onRefresh={() => void handleRefresh()}
-                tintColor={ACCENT}
-                colors={[ACCENT]}
+                tintColor={color.accent}
+                colors={[color.accent]}
               />
             }>
             <Text style={styles.empty}>{emptyMessage()}</Text>
@@ -225,8 +218,8 @@ export default function LibraryScreen({
               <RefreshControl
                 refreshing={refreshing || status.syncing}
                 onRefresh={() => void handleRefresh()}
-                tintColor={ACCENT}
-                colors={[ACCENT]}
+                tintColor={color.accent}
+                colors={[color.accent]}
               />
             }
             renderItem={({ item }) => <ShelfBookRow book={item} />}
@@ -241,15 +234,15 @@ export default function LibraryScreen({
       style={styles.root}
       contentContainerStyle={{
         paddingTop: insets.top + 12,
-        paddingBottom: insets.bottom + 100,
+        paddingBottom: insets.bottom + 168,
       }}
       keyboardShouldPersistTaps="handled"
       refreshControl={
         <RefreshControl
           refreshing={refreshing || status.syncing}
           onRefresh={() => void handleRefresh()}
-          tintColor={ACCENT}
-          colors={[ACCENT]}
+          tintColor={color.accent}
+          colors={[color.accent]}
         />
       }>
       <View style={styles.headerPad}>
@@ -276,7 +269,7 @@ export default function LibraryScreen({
 
       {!ready || (status.syncing && allBooks.length === 0) ? (
         <View style={styles.centeredInline}>
-          <ActivityIndicator color={ACCENT} />
+          <ActivityIndicator color={color.accent} />
           <Text style={styles.muted}>Loading library…</Text>
         </View>
       ) : showOverviewSearch ? (
@@ -406,112 +399,96 @@ function ShelfBookRow({ book }: { book: LocalBook }) {
 
 const styles = StyleSheet.create({
   root: {
-    flex: 1,
-    backgroundColor: PAPER,
+    ...presets.surface.screen,
   },
   header: {
-    paddingHorizontal: 20,
-    gap: 12,
+    paddingHorizontal: space.gutter,
+    gap: space.md,
   },
   headerPad: {
-    paddingHorizontal: 20,
+    paddingHorizontal: space.gutter,
   },
   bannerPad: {
-    marginHorizontal: 20,
-    marginBottom: 12,
+    marginHorizontal: space.gutter,
+    marginBottom: space.md,
   },
   listPad: {
-    paddingHorizontal: 20,
+    paddingHorizontal: space.gutter,
   },
   shelfTitle: {
     fontSize: 28,
     fontWeight: '700',
-    color: INK,
+    color: color.ink,
   },
   description: {
-    fontSize: 15,
-    color: MUTED,
-    lineHeight: 22,
+    ...type.secondary,
   },
   chipRow: {
     flexDirection: 'row',
-    gap: 8,
-    paddingVertical: 4,
+    gap: space.sm,
+    paddingVertical: space.xs,
   },
   chip: {
+    ...presets.control.secondary,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: space.row,
+    paddingVertical: space.sm,
     borderRadius: 20,
-    borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: CARD,
   },
   chipActive: {
-    backgroundColor: ACCENT,
-    borderColor: ACCENT,
+    ...presets.control.primary,
+    borderColor: color.accent,
   },
   chipLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: INK,
+    ...type.label,
+    color: color.ink,
   },
   chipLabelActive: {
-    color: ON_ACCENT,
+    color: color.onAccent,
   },
   chipCount: {
-    fontSize: 12,
+    ...type.caption,
     fontWeight: '500',
-    color: MUTED,
   },
   chipCountActive: {
     color: 'rgba(255,255,255,0.85)',
   },
   search: {
-    backgroundColor: CARD,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
-    color: INK,
+    ...presets.control.field,
   },
   statusRow: {
-    paddingHorizontal: 20,
-    paddingBottom: 4,
+    paddingHorizontal: space.gutter,
+    paddingBottom: space.xs,
   },
   listContent: {
-    paddingHorizontal: 20,
-    paddingTop: 8,
+    paddingHorizontal: space.gutter,
+    paddingTop: space.sm,
   },
   statusPill: {
     paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-    backgroundColor: PAPER,
+    paddingVertical: space.xs,
+    borderRadius: radius.chip,
+    backgroundColor: color.paper,
     borderWidth: 1,
-    borderColor: BORDER,
+    borderColor: color.border,
   },
   statusText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: MUTED,
+    ...type.caption,
   },
   centered: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 32,
-    gap: 12,
+    gap: space.md,
   },
   centeredInline: {
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 48,
-    gap: 12,
+    gap: space.md,
   },
   emptyScroll: {
     flex: 1,
@@ -521,28 +498,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 32,
-    gap: 12,
+    gap: space.md,
   },
   muted: {
-    fontSize: 15,
-    color: MUTED,
+    ...type.secondary,
   },
   empty: {
-    fontSize: 15,
-    color: MUTED,
-    lineHeight: 22,
+    ...type.secondary,
   },
   syncErrorRow: {
-    backgroundColor: '#FDF5F5',
-    borderWidth: 1,
-    borderColor: '#E5C4C4',
-    borderRadius: 10,
-    paddingHorizontal: 12,
+    ...presets.surface.card,
+    borderRadius: radius.control,
+    paddingHorizontal: space.md,
     paddingVertical: 10,
   },
   syncErrorText: {
-    fontSize: 13,
-    color: '#8B3A3A',
+    ...type.label,
+    color: color.ink,
     lineHeight: 18,
   },
 });

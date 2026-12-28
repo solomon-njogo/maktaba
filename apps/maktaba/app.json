@@ -14,7 +14,7 @@
     "android": {
       "package": "com.solomonnjogo.maktaba",
       "adaptiveIcon": {
-        "backgroundColor": "#E7E2DA",
+        "backgroundColor": "#000000",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -49,15 +49,37 @@
         {
           "image": "./assets/images/splash-icon.png",
           "resizeMode": "contain",
-          "backgroundColor": "#E7E2DA"
+          "backgroundColor": "#FFFFFF"
         }
       ],
       "expo-sqlite",
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow Maktaba to scan ISBN barcodes on book covers.",
+          "cameraPermission": "Allow Maktaba to scan ISBN barcodes and ISBN pages.",
           "barcodeScannerEnabled": true
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Maktaba to read ISBNs from photos of covers and copyright pages.",
+          "cameraPermission": "Allow Maktaba to scan ISBN barcodes and ISBN pages.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-mlkit-ocr",
+        {
+          "iosEngine": "vision"
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "16.4"
+          }
         }
       ],
       "./plugins/with-windows-cmake-short-path.js"

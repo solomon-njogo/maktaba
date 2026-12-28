@@ -1,10 +1,15 @@
-/** Clean reading UI — white canvas with hot-pink accents. */
-const canvas = '#FFFFFF';
-const card = '#F7F7F7';
-const foreground = '#1A1A1A';
-const mutedText = '#8A8A8A';
-const border = '#EAEAEA';
-const tint = '#FF3B7A';
+/**
+ * Expo template color map — sourced from the parent design system
+ * so navigation chrome cannot drift from product tokens.
+ */
+import { color } from '@/constants/design-system';
+
+const canvas = color.paper;
+const card = color.card;
+const foreground = color.ink;
+const mutedText = color.muted;
+const border = color.border;
+const tint = color.accent;
 
 export default {
   light: {

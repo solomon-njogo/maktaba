@@ -3,7 +3,7 @@
 import Image from "next/image"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
-import { ScanBarcode } from "lucide-react"
+import { ImagePlus, ScanBarcode } from "lucide-react"
 
 import { BookCard } from "@/components/books/book-card"
 import {
@@ -29,6 +29,7 @@ import {
   isLookupReadyIsbn,
   parseIsbnList,
 } from "@/lib/isbn"
+import { isbnFromImageFile } from "@/lib/isbn-from-image"
 import { createLocalBook } from "@/lib/offline/books-repository"
 import { navigateApp } from "@/lib/offline/navigation"
 import type { BookStatus, FormattedBookResponse } from "@/types/books"
@@ -69,8 +70,10 @@ export function AddBookPage() {
   const [addingIsbn, setAddingIsbn] = useState<string | null>(null)
   const canScan = useCameraAvailable()
   const [scanning, setScanning] = useState(false)
+  const [readingPhoto, setReadingPhoto] = useState(false)
   const [added, setAdded] = useState<AddedResult | null>(null)
   const scanBootstrapped = useRef(false)
+  const galleryInputRef = useRef<HTMLInputElement>(null)
 
   const booksRef = useRef(books)
   booksRef.current = books
@@ -115,6 +118,7 @@ export function AddBookPage() {
     setSaving(false)
     setAddingIsbn(null)
     setScanning(Boolean(opts?.resumeScan && canScan))
+    setReadingPhoto(false)
   }
 
   function startAnother() {
@@ -516,15 +520,15 @@ export function AddBookPage() {
         <p className="text-sm text-muted-foreground sm:text-base">
           {scanning
             ? bulkMode
-              ? "Keep pointing at barcodes. Tap Done when you are finished."
-              : "Raise your phone to a barcode."
+              ? "Keep pointing at barcodes, or read ISBN pages. Tap Done when you are finished."
+              : "Scan the barcode, photograph the ISBN page, or choose a photo."
             : bulkMode
-              ? "Paste several ISBNs, or switch back to the camera anytime."
+              ? "Paste several ISBNs, scan, or choose photos anytime."
               : singleIsbn && canScan
                 ? "Confirm below, or scan a different book."
                 : canScan
-                  ? "Type an ISBN, or switch back to the camera."
-                  : "Type or paste an ISBN. Title looks up automatically when online."}
+                  ? "Type an ISBN, scan a barcode, or choose a photo."
+                  : "Type an ISBN, or choose a photo of the barcode or ISBN page."}
         </p>
       </header>
 
@@ -561,6 +565,9 @@ export function AddBookPage() {
               setScanning(false)
             }}
             onInvalid={() => toast.error("Not an ISBN barcode")}
+            onNoIsbn={() =>
+              toast.error("No ISBN found. Try the copyright page or another photo.")
+            }
           />
         ) : (
           <FieldGroup>
@@ -575,6 +582,57 @@ export function AddBookPage() {
                 {bulkMode ? "Back to scanner" : "Scan barcode instead"}
               </Button>
             ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              className="h-touch w-full md:h-8 md:w-auto md:self-start"
+              disabled={readingPhoto}
+              onClick={() => galleryInputRef.current?.click()}
+            >
+              {readingPhoto ? <Spinner /> : <ImagePlus data-icon="inline-start" />}
+              {readingPhoto ? "Reading ISBN…" : "Choose photo"}
+            </Button>
+            <input
+              ref={galleryInputRef}
+              type="file"
+              accept="image/*"
+              className="sr-only"
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ""
+                if (!file) return
+                setReadingPhoto(true)
+                void isbnFromImageFile(file)
+                  .then((isbn) => {
+                    if (!isbn) {
+                      toast.error(
+                        "No ISBN found. Try the copyright page or another photo."
+                      )
+                      return
+                    }
+                    if (bulkMode) {
+                      setRaw((prev) => {
+                        const next = appendIsbnToInput(prev, isbn)
+                        if (next === prev) {
+                          toast.message("Already scanned")
+                          return prev
+                        }
+                        toast.success(`Read ${isbn}`)
+                        return next
+                      })
+                      return
+                    }
+                    setRaw(isbn)
+                    toast.success(`Read ${isbn}`)
+                  })
+                  .catch(() => {
+                    toast.error("Could not read that photo.")
+                  })
+                  .finally(() => {
+                    setReadingPhoto(false)
+                  })
+              }}
+            />
             <Field>
               <div className="flex items-center justify-between gap-2">
                 <FieldLabel htmlFor="isbn">

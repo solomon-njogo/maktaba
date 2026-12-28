@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { BORDER, INK, MUTED, PAPER } from '@/constants/MaktabaPalette';
+import { theme } from '@/constants/design-system';
 
 type Props = {
   title: string;
@@ -64,10 +64,9 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    paddingVertical: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: BORDER,
+    gap: theme.space.row,
+    paddingVertical: theme.space.row,
+    ...theme.presets.surface.hairline,
   },
   pressed: {
     opacity: 0.72,
@@ -75,19 +74,19 @@ const styles = StyleSheet.create({
   cover: {
     width: 40,
     height: 40,
-    borderRadius: 8,
-    backgroundColor: PAPER,
+    borderRadius: theme.radius.chip,
+    backgroundColor: theme.color.paper,
   },
   coverPlaceholder: {
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER,
+    borderColor: theme.color.border,
   },
   coverPlaceholderText: {
     fontSize: 8,
     fontWeight: '600',
-    color: MUTED,
+    color: theme.color.muted,
     textTransform: 'uppercase',
   },
   meta: {
@@ -96,17 +95,13 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   title: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: INK,
+    ...theme.type.rowTitle,
   },
   author: {
-    fontSize: 14,
-    color: MUTED,
+    ...theme.type.footnote,
   },
   subtitle: {
-    fontSize: 12,
-    color: MUTED,
+    ...theme.type.caption,
     marginTop: 2,
   },
 });

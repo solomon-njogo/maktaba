@@ -1,0 +1,19 @@
+// npm workspaces can hoist native modules after Gradle cached autolinking.json.
+// React Native only hashes the app lockfile, so a workspace-root install can leave
+// sourceDir pointing at a deleted nested path. Drop the cache when that happens.
+def autolinkingCache = new File(settingsDir, "build/generated/autolinking/autolinking.json")
+if (autolinkingCache.exists()) {
+  try {
+    def parsed = new groovy.json.JsonSlurper().parse(autolinkingCache)
+    def stale = parsed?.dependencies?.values()?.any { dep ->
+      def sourceDir = dep?.platforms?.android?.sourceDir
+      sourceDir && !new File(sourceDir.toString()).isDirectory()
+    }
+    if (stale) {
+      println("[autolinking] cached native module path is missing; regenerating autolinking.json")
+      autolinkingCache.delete()
+    }
+  } catch (Exception ignored) {
+    autolinkingCache.delete()
+  }
+}

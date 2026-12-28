@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { INK } from '@/constants/MaktabaPalette';
+import { theme } from '@/constants/design-system';
 
 type Props = {
   title: string;
@@ -23,19 +23,17 @@ export function Section({ title, children, trailing }: Props) {
 
 const styles = StyleSheet.create({
   section: {
-    marginBottom: 28,
+    marginBottom: theme.space.section,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 14,
-    paddingHorizontal: 20,
+    marginBottom: theme.space.row,
+    paddingHorizontal: theme.space.gutter,
   },
   title: {
-    fontSize: 22,
+    ...theme.type.title,
     fontWeight: '700',
-    color: INK,
-    letterSpacing: -0.3,
   },
 });

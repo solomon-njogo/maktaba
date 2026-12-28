@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 
+import { BrandWordmark } from "@/components/layout/brand-wordmark"
 import { AppLink } from "@/components/offline/app-link"
 import { useAppPath } from "@/components/offline/app-path"
 import { SyncStatusBadge } from "@/components/offline/sync-status"
@@ -20,9 +21,10 @@ export function SiteHeader() {
           <div className="min-w-0">
             <AppLink
               href="/"
-              className="font-heading text-lg tracking-tight"
+              aria-label="Maktaba"
+              className="inline-flex min-h-touch items-center md:min-h-0"
             >
-              Maktaba
+              <BrandWordmark />
             </AppLink>
             <p className="hidden truncate text-xs text-muted-foreground md:block">
               Personal library tracker

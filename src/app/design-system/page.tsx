@@ -1,6 +1,7 @@
 "use client"
 
 import type { ReactNode } from "react"
+import { BrandWordmark } from "@/components/layout/brand-wordmark"
 import { AppLink } from "@/components/offline/app-link"
 import { SearchIcon } from "lucide-react"
 import { toast } from "sonner"
@@ -76,14 +77,13 @@ export default function DesignSystemPage() {
   return (
     <PageShell className="gap-12 py-10">
       <header className="flex flex-col gap-3">
-        <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
-          Maktaba
-        </p>
+        <BrandWordmark />
         <h1 className="text-3xl sm:text-4xl">Design system</h1>
         <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-          Dark-first tokens, shadcn primitives, and library composites. Prefer
-          semantic utilities over raw color values. Layout uses PageShell,
-          max-w-page, and md as the phone/desktop chrome split.
+          Black and white only, aside from the brand-blue logo and wordmark.
+          Semantic utilities, system type, and library composites. Status is
+          fill weight, not hue. Layout uses PageShell, max-w-page, and md as
+          the phone/desktop chrome split.
         </p>
         <Button
           render={<AppLink href="/" />}
@@ -147,10 +147,10 @@ export default function DesignSystemPage() {
         </div>
       </Section>
 
-      <Section title="Type" description="Inter for interface copy. Geist Mono for headings.">
+      <Section title="Type" description="Inter for interface and headings. Geist Mono for ISBNs and code.">
         <div className="flex flex-col gap-4 rounded-xl bg-card p-4 ring-1 ring-foreground/10 sm:p-6">
-          <h1 className="text-3xl">Heading 1 — Geist Mono</h1>
-          <h2 className="text-2xl">Heading 2 — Geist Mono</h2>
+          <h1 className="font-sans text-3xl font-semibold tracking-tight">Large title</h1>
+          <h2 className="font-sans text-2xl font-semibold tracking-tight">Title</h2>
           <p className="max-w-xl text-base leading-relaxed">
             Body copy in Inter. Use muted-foreground for supporting lines and
             keep line length readable on small screens.

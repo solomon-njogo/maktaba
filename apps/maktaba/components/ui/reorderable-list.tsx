@@ -23,7 +23,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { CARD } from '@/constants/MaktabaPalette';
+import { theme } from '@/constants/design-system';
 
 const SLOT_GAP = 10;
 const INITIAL_CONTENT_HEIGHT = 98;
@@ -552,8 +552,8 @@ const styles = StyleSheet.create({
   },
   lift: {
     borderRadius: 14,
-    backgroundColor: CARD,
-    shadowColor: '#2C2416',
+    backgroundColor: theme.color.card,
+    ...theme.presets.shadow.float,
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 12 },
   },

@@ -3,7 +3,7 @@ import { Pressable, StyleSheet } from 'react-native';
 import { usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ACCENT, ON_ACCENT } from '@/constants/MaktabaPalette';
+import { theme } from '@/constants/design-system';
 
 const TAB_BAR_HEIGHT = 52;
 
@@ -38,7 +38,7 @@ export function AddFab({ bottomOffset }: Props) {
           android: 'add',
           web: 'add',
         }}
-        tintColor={ON_ACCENT}
+        tintColor={theme.color.onAccent}
         size={28}
       />
     </Pressable>
@@ -48,17 +48,16 @@ export function AddFab({ bottomOffset }: Props) {
 const styles = StyleSheet.create({
   fab: {
     position: 'absolute',
-    right: 20,
+    right: theme.space.gutter,
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: ACCENT,
+    backgroundColor: theme.color.accent,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#2C2416',
+    ...theme.presets.shadow.float,
     shadowOpacity: 0.22,
     shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
     elevation: 6,
     zIndex: 20,
   },

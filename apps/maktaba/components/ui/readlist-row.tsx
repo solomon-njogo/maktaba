@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { CoverStack } from '@/components/ui/cover-stack';
-import { BORDER, CARD, INK, MUTED, PAPER } from '@/constants/MaktabaPalette';
+import { theme } from '@/constants/design-system';
 
 type Props = {
   name: string;
@@ -41,12 +41,11 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    backgroundColor: CARD,
+    gap: theme.space.row,
+    ...theme.presets.surface.card,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: BORDER,
-    padding: 14,
+    padding: theme.space.row,
     marginBottom: 10,
   },
   pressed: {
@@ -55,37 +54,33 @@ const styles = StyleSheet.create({
   meta: {
     flex: 1,
     minWidth: 0,
-    gap: 4,
+    gap: theme.space.xs,
   },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: theme.space.sm,
   },
   name: {
     flex: 1,
-    fontSize: 16,
-    fontWeight: '600',
-    color: INK,
+    ...theme.type.rowTitle,
   },
   countPill: {
     minWidth: 28,
-    paddingHorizontal: 8,
+    paddingHorizontal: theme.space.sm,
     paddingVertical: 3,
     borderRadius: 10,
-    backgroundColor: PAPER,
+    backgroundColor: theme.color.paper,
     borderWidth: 1,
-    borderColor: BORDER,
+    borderColor: theme.color.border,
     alignItems: 'center',
   },
   countText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: MUTED,
+    ...theme.type.caption,
   },
   preview: {
     fontSize: 13,
-    color: MUTED,
+    color: theme.color.muted,
     lineHeight: 18,
   },
 });

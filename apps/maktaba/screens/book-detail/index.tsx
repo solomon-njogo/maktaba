@@ -22,16 +22,7 @@ import {
   useCameraAvailable,
 } from '@/components/isbn-barcode-scanner';
 import { useBook, useLibrary } from '@/components/library-provider';
-import {
-  ACCENT,
-  ACCENT_SOFT,
-  BORDER,
-  CARD,
-  INK,
-  MUTED,
-  ON_ACCENT,
-  PAPER,
-} from '@/constants/MaktabaPalette';
+import { theme } from '@/constants/design-system';
 import { ApiError } from '@/lib/api/books';
 import { cleanIsbnString, isCompleteIsbn } from '@/lib/isbn';
 import {
@@ -40,6 +31,8 @@ import {
 } from '@/lib/offline/books-repository';
 import { STATUS_META, statusMovePatch } from '@/lib/status';
 import type { BookStatus, BorrowedFlag } from '@/types/books';
+
+const { color, type, space, radius, presets } = theme;
 
 const STATUS_CHOICES: BookStatus[] = ['TBR', 'Reading', 'Done', 'To-Buy'];
 const SHELF_TARGETS: BookStatus[] = ['TBR', 'Reading'];
@@ -271,7 +264,7 @@ export default function BookDetailScreen({ isbn }: Props) {
   if (!ready) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator color={ACCENT} />
+        <ActivityIndicator color={color.accent} />
         <Text style={styles.muted}>Loading…</Text>
       </View>
     );
@@ -341,7 +334,7 @@ export default function BookDetailScreen({ isbn }: Props) {
                       android: segment.android,
                       web: segment.android,
                     }}
-                    tintColor={active ? ON_ACCENT : MUTED}
+                    tintColor={active ? color.onAccent : color.muted}
                     size={14}
                   />
                   <Text
@@ -426,7 +419,7 @@ export default function BookDetailScreen({ isbn }: Props) {
                     value={boughtIsbn}
                     onChangeText={setBoughtIsbn}
                     placeholder="978… or 10-digit ISBN"
-                    placeholderTextColor={MUTED}
+                    placeholderTextColor={color.muted}
                     autoCapitalize="characters"
                     autoCorrect={false}
                     style={styles.input}
@@ -475,7 +468,7 @@ export default function BookDetailScreen({ isbn }: Props) {
                       (pressed || saving) && styles.buttonPressed,
                     ]}>
                     {saving ? (
-                      <ActivityIndicator color={ON_ACCENT} />
+                      <ActivityIndicator color={color.onAccent} />
                     ) : (
                       <Text style={styles.buttonPrimaryText}>
                         Confirm purchase & move to shelf
@@ -508,7 +501,7 @@ export default function BookDetailScreen({ isbn }: Props) {
                 style={styles.input}
                 autoCapitalize="characters"
                 autoCorrect={false}
-                placeholderTextColor={MUTED}
+                placeholderTextColor={color.muted}
               />
 
               <Text style={styles.label}>Title</Text>
@@ -516,7 +509,7 @@ export default function BookDetailScreen({ isbn }: Props) {
                 value={title}
                 onChangeText={setTitle}
                 style={styles.input}
-                placeholderTextColor={MUTED}
+                placeholderTextColor={color.muted}
               />
 
               <Text style={styles.label}>Author</Text>
@@ -524,7 +517,7 @@ export default function BookDetailScreen({ isbn }: Props) {
                 value={author}
                 onChangeText={setAuthor}
                 style={styles.input}
-                placeholderTextColor={MUTED}
+                placeholderTextColor={color.muted}
               />
 
               <Text style={styles.label}>Genre</Text>
@@ -535,7 +528,7 @@ export default function BookDetailScreen({ isbn }: Props) {
                 value={description}
                 onChangeText={setDescription}
                 placeholder="Add synopsis or notes…"
-                placeholderTextColor={MUTED}
+                placeholderTextColor={color.muted}
                 multiline
                 numberOfLines={4}
                 textAlignVertical="top"
@@ -598,7 +591,7 @@ export default function BookDetailScreen({ isbn }: Props) {
                     onChangeText={setBorrowedBy}
                     style={styles.input}
                     placeholder="Name"
-                    placeholderTextColor={MUTED}
+                    placeholderTextColor={color.muted}
                   />
                 </>
               ) : null}
@@ -612,7 +605,7 @@ export default function BookDetailScreen({ isbn }: Props) {
                   (pressed || saving) && styles.buttonPressed,
                 ]}>
                 {saving ? (
-                  <ActivityIndicator color={ON_ACCENT} />
+                  <ActivityIndicator color={color.onAccent} />
                 ) : (
                   <Text style={styles.buttonPrimaryText}>Save</Text>
                 )}
@@ -639,23 +632,21 @@ export default function BookDetailScreen({ isbn }: Props) {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   root: {
-    flex: 1,
-    backgroundColor: PAPER,
+    ...presets.surface.screen,
   },
   content: {
     paddingBottom: 40,
   },
   centered: {
-    flex: 1,
-    backgroundColor: PAPER,
+    ...presets.surface.screen,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
-    gap: 12,
+    gap: space.md,
   },
   hero: {
     width: '100%',
-    backgroundColor: CARD,
+    backgroundColor: color.card,
     borderBottomLeftRadius: 24,
     borderBottomRightRadius: 24,
     overflow: 'hidden',
@@ -667,31 +658,30 @@ const styles = StyleSheet.create({
   heroPlaceholder: {
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 28,
-    gap: 8,
+    padding: space.section,
+    gap: space.sm,
   },
   heroPlaceholderTitle: {
+    ...type.title,
     fontSize: 24,
-    fontWeight: '700',
-    color: INK,
     textAlign: 'center',
   },
   heroPlaceholderAuthor: {
-    fontSize: 16,
-    color: MUTED,
+    ...type.body,
+    color: color.muted,
     textAlign: 'center',
   },
   body: {
-    paddingHorizontal: 20,
+    paddingHorizontal: space.gutter,
     paddingTop: 18,
-    gap: 16,
+    gap: space.lg,
   },
   segmentTrack: {
     flexDirection: 'row',
-    backgroundColor: CARD,
+    backgroundColor: color.card,
     borderRadius: 16,
-    padding: 4,
-    gap: 4,
+    padding: space.xs,
+    gap: space.xs,
   },
   segmentItem: {
     flex: 1,
@@ -699,79 +689,69 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 12,
-    borderRadius: 12,
+    paddingVertical: space.md,
+    borderRadius: radius.control,
   },
   segmentItemActive: {
-    backgroundColor: ACCENT,
+    backgroundColor: color.accent,
   },
   segmentLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: MUTED,
+    ...type.caption,
     letterSpacing: 0.2,
   },
   segmentLabelActive: {
-    color: ON_ACCENT,
+    color: color.onAccent,
   },
   wishlistNote: {
-    fontSize: 13,
-    color: MUTED,
+    ...type.label,
     lineHeight: 18,
-    backgroundColor: ACCENT_SOFT,
-    borderRadius: 12,
-    paddingHorizontal: 12,
+    backgroundColor: color.accentSoft,
+    borderRadius: radius.control,
+    paddingHorizontal: space.md,
     paddingVertical: 10,
   },
   titleBlock: {
-    gap: 4,
+    gap: space.xs,
   },
   bookTitle: {
     fontSize: 26,
     fontWeight: '700',
-    color: INK,
+    color: color.ink,
     letterSpacing: -0.4,
   },
   bookAuthor: {
-    fontSize: 16,
-    color: MUTED,
+    ...type.body,
+    color: color.muted,
   },
   descriptionBlock: {
-    gap: 8,
+    gap: space.sm,
   },
   descriptionHeading: {
     fontSize: 18,
     fontWeight: '700',
-    color: INK,
+    color: color.ink,
   },
   descriptionBody: {
-    fontSize: 15,
+    ...type.secondary,
     lineHeight: 22,
-    color: MUTED,
   },
   readMore: {
-    marginTop: 4,
-    fontSize: 13,
+    marginTop: space.xs,
+    ...type.label,
     fontWeight: '700',
-    color: ACCENT,
+    color: color.accent,
     letterSpacing: 0.8,
   },
   title: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: INK,
+    ...type.title,
   },
   muted: {
-    fontSize: 15,
-    color: MUTED,
+    ...type.secondary,
     textAlign: 'center',
   },
   boughtCard: {
-    backgroundColor: CARD,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 14,
+    ...presets.surface.card,
+    padding: space.row,
     gap: 6,
   },
   boughtHeader: {
@@ -780,13 +760,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   boughtTitle: {
-    fontSize: 16,
+    ...type.rowTitle,
     fontWeight: '700',
-    color: INK,
   },
   boughtHint: {
-    fontSize: 13,
-    color: MUTED,
+    ...type.label,
     lineHeight: 18,
   },
   boughtBody: {
@@ -794,40 +772,30 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   linkText: {
-    fontSize: 14,
+    ...type.footnote,
     fontWeight: '600',
-    color: ACCENT,
+    color: color.accent,
   },
   editToggle: {
     alignSelf: 'flex-start',
     paddingVertical: 6,
   },
   editToggleText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: ACCENT,
+    ...type.control,
+    color: color.accent,
   },
   editBlock: {
-    gap: 8,
-    paddingBottom: 12,
+    gap: space.sm,
+    paddingBottom: space.md,
   },
   label: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: MUTED,
+    ...type.label,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
-    marginTop: 8,
+    marginTop: space.sm,
   },
   input: {
-    backgroundColor: CARD,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
-    color: INK,
+    ...presets.control.field,
   },
   textArea: {
     minHeight: 96,
@@ -835,66 +803,58 @@ const styles = StyleSheet.create({
   statusRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 4,
+    gap: space.sm,
+    marginTop: space.xs,
   },
   statusChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderRadius: radius.chip,
     borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: PAPER,
+    borderColor: color.border,
+    backgroundColor: color.paper,
   },
   statusChipActive: {
-    backgroundColor: ACCENT,
-    borderColor: ACCENT,
+    backgroundColor: color.accent,
+    borderColor: color.accent,
   },
   statusChipText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: INK,
+    ...type.label,
+    color: color.ink,
   },
   statusChipTextActive: {
-    color: ON_ACCENT,
+    color: color.onAccent,
   },
   button: {
+    ...presets.control.base,
     borderRadius: 10,
-    paddingVertical: 14,
-    alignItems: 'center',
-    marginTop: 12,
+    marginTop: space.md,
   },
   buttonPrimary: {
-    backgroundColor: ACCENT,
+    ...presets.control.primary,
   },
   buttonSecondary: {
-    backgroundColor: CARD,
-    borderWidth: 1,
-    borderColor: BORDER,
+    ...presets.control.secondary,
     paddingHorizontal: 24,
     borderRadius: 10,
-    paddingVertical: 12,
-    marginTop: 8,
+    paddingVertical: space.md,
+    marginTop: space.sm,
   },
   buttonPrimaryText: {
-    color: ON_ACCENT,
+    ...presets.control.primaryText,
     fontSize: 16,
-    fontWeight: '600',
   },
   buttonSecondaryText: {
-    color: INK,
+    ...presets.control.secondaryText,
     fontSize: 16,
-    fontWeight: '600',
   },
   buttonDanger: {
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: '#C45C4A',
+    ...presets.control.outline,
+    borderColor: color.ink,
   },
   buttonDangerText: {
-    color: '#C45C4A',
+    ...presets.control.outlineText,
     fontSize: 16,
-    fontWeight: '600',
   },
   buttonPressed: {
     opacity: 0.85,

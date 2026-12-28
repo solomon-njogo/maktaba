@@ -9,7 +9,7 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-inter);
   --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-geist-mono);
+  --font-heading: var(--font-inter);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -70,109 +70,105 @@
   --size-control: 2rem;
 }
 
-/* Warm light canvas. This is the only theme the app applies. */
+/* Apple monochrome. Black, white, and neutral gray only. */
 :root {
   --page-gutter: 1rem;
-  /* Canvas #E7E2DA */
-  --background: oklch(0.905 0.014 85);
-  --foreground: oklch(0.24 0.012 70);
-  /* Frosted card #FBF9F6 */
-  --card: oklch(0.985 0.006 90);
-  --card-foreground: oklch(0.24 0.012 70);
-  --popover: oklch(0.985 0.006 90);
-  --popover-foreground: oklch(0.24 0.012 70);
-  --surface: oklch(0.94 0.012 85);
-  --surface-foreground: oklch(0.24 0.012 70);
-  --primary: oklch(0.24 0.012 70);
-  --primary-foreground: oklch(0.97 0.008 90);
-  --secondary: oklch(0.94 0.012 85);
-  --secondary-foreground: oklch(0.28 0.012 70);
-  --muted: oklch(0.93 0.012 85);
-  --muted-foreground: oklch(0.48 0.02 70);
-  --accent: oklch(0.94 0.012 85);
-  --accent-foreground: oklch(0.28 0.012 70);
-  --destructive: oklch(0.577 0.245 27.325);
-  /* Boundary #D9D3C9 */
-  --border: oklch(0.86 0.016 80);
-  --input: oklch(0.86 0.016 80);
-  --ring: oklch(0.55 0.02 70);
-  /* Summary panel #1C1C1E */
-  --summary: oklch(0.22 0.01 70);
-  --summary-foreground: oklch(0.96 0.008 90);
+  --background: oklch(1 0 0);
+  --foreground: oklch(0 0 0);
+  /* systemGray6 */
+  --card: oklch(0.961 0 0);
+  --card-foreground: oklch(0 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0 0 0);
+  --surface: oklch(0.961 0 0);
+  --surface-foreground: oklch(0 0 0);
+  --primary: oklch(0 0 0);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.961 0 0);
+  --secondary-foreground: oklch(0 0 0);
+  --muted: oklch(0.961 0 0);
+  /* systemGray */
+  --muted-foreground: oklch(0.64 0 0);
+  --accent: oklch(0.961 0 0);
+  --accent-foreground: oklch(0 0 0);
+  --destructive: oklch(0 0 0);
+  /* systemGray5 */
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0 0 0);
+  --summary: oklch(0 0 0);
+  --summary-foreground: oklch(1 0 0);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
   --radius: 0.75rem;
-  --sidebar: oklch(0.985 0.002 264);
-  --sidebar-foreground: oklch(0.145 0.005 264);
-  --sidebar-primary: oklch(0.205 0.005 264);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.96 0.004 264);
-  --sidebar-accent-foreground: oklch(0.205 0.005 264);
-  --sidebar-border: oklch(0.9 0.006 264);
-  --sidebar-ring: oklch(0.55 0.01 264);
-  --status-tbr: oklch(0.93 0.015 250);
-  --status-tbr-foreground: oklch(0.35 0.03 250);
-  --status-reading: oklch(0.93 0.015 85);
-  --status-reading-foreground: oklch(0.38 0.03 85);
-  --status-done: oklch(0.93 0.02 145);
-  --status-done-foreground: oklch(0.35 0.04 145);
-  --status-to-buy: oklch(0.93 0.02 55);
-  --status-to-buy-foreground: oklch(0.38 0.04 55);
-  --status-borrowed: oklch(0.93 0.015 310);
-  --status-borrowed-foreground: oklch(0.38 0.03 310);
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0 0 0);
+  --sidebar-primary: oklch(0 0 0);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.961 0 0);
+  --sidebar-accent-foreground: oklch(0 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0 0 0);
+  --status-tbr: oklch(0.961 0 0);
+  --status-tbr-foreground: oklch(0 0 0);
+  --status-reading: oklch(0 0 0);
+  --status-reading-foreground: oklch(1 0 0);
+  --status-done: oklch(0.922 0 0);
+  --status-done-foreground: oklch(0.48 0 0);
+  --status-to-buy: oklch(0.86 0 0);
+  --status-to-buy-foreground: oklch(0 0 0);
+  --status-borrowed: oklch(0.32 0 0);
+  --status-borrowed-foreground: oklch(1 0 0);
 }
 
-/* Kept so a `.dark` ancestor still resolves. The app never applies this class. */
+/* Inverse of the light monochrome. The app does not apply this class. */
 .dark {
-  /* Surface Dark #0A0A0C */
-  --background: oklch(0.13 0.005 264);
+  --background: oklch(0 0 0);
   --foreground: oklch(1 0 0);
-  /* Surface Elevated #141417 */
-  --card: oklch(0.18 0.006 264);
+  --card: oklch(0.18 0 0);
   --card-foreground: oklch(1 0 0);
-  --popover: oklch(0.18 0.006 264);
+  --popover: oklch(0.18 0 0);
   --popover-foreground: oklch(1 0 0);
-  --surface: oklch(0.18 0.006 264);
+  --surface: oklch(0.18 0 0);
   --surface-foreground: oklch(1 0 0);
   --primary: oklch(1 0 0);
-  --primary-foreground: oklch(0.13 0.005 264);
-  --secondary: oklch(0.22 0.008 264);
-  --secondary-foreground: oklch(0.98 0 0);
-  --muted: oklch(0.22 0.008 264);
-  --muted-foreground: oklch(0.7 0.01 264);
-  --accent: oklch(0.22 0.008 264);
-  --accent-foreground: oklch(0.98 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  /* Muted Boundary #26262B */
-  --border: oklch(0.25 0.01 264);
-  --input: oklch(0.25 0.01 264);
-  --ring: oklch(0.55 0.01 264);
+  --primary-foreground: oklch(0 0 0);
+  --secondary: oklch(0.22 0 0);
+  --secondary-foreground: oklch(1 0 0);
+  --muted: oklch(0.22 0 0);
+  --muted-foreground: oklch(0.7 0 0);
+  --accent: oklch(0.22 0 0);
+  --accent-foreground: oklch(1 0 0);
+  --destructive: oklch(1 0 0);
+  --border: oklch(0.28 0 0);
+  --input: oklch(0.28 0 0);
+  --ring: oklch(1 0 0);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.18 0.006 264);
+  --sidebar: oklch(0.18 0 0);
   --sidebar-foreground: oklch(1 0 0);
   --sidebar-primary: oklch(1 0 0);
-  --sidebar-primary-foreground: oklch(0.13 0.005 264);
-  --sidebar-accent: oklch(0.22 0.008 264);
-  --sidebar-accent-foreground: oklch(0.98 0 0);
-  --sidebar-border: oklch(0.25 0.01 264);
-  --sidebar-ring: oklch(0.55 0.01 264);
-  --status-tbr: oklch(0.28 0.025 250);
-  --status-tbr-foreground: oklch(0.88 0.02 250);
-  --status-reading: oklch(0.28 0.025 85);
-  --status-reading-foreground: oklch(0.9 0.02 85);
-  --status-done: oklch(0.28 0.03 145);
-  --status-done-foreground: oklch(0.88 0.03 145);
-  --status-to-buy: oklch(0.28 0.03 55);
-  --status-to-buy-foreground: oklch(0.9 0.03 55);
-  --status-borrowed: oklch(0.28 0.025 310);
-  --status-borrowed-foreground: oklch(0.9 0.02 310);
+  --sidebar-primary-foreground: oklch(0 0 0);
+  --sidebar-accent: oklch(0.22 0 0);
+  --sidebar-accent-foreground: oklch(1 0 0);
+  --sidebar-border: oklch(0.28 0 0);
+  --sidebar-ring: oklch(1 0 0);
+  --status-tbr: oklch(0.22 0 0);
+  --status-tbr-foreground: oklch(1 0 0);
+  --status-reading: oklch(1 0 0);
+  --status-reading-foreground: oklch(0 0 0);
+  --status-done: oklch(0.32 0 0);
+  --status-done-foreground: oklch(0.7 0 0);
+  --status-to-buy: oklch(0.4 0 0);
+  --status-to-buy-foreground: oklch(1 0 0);
+  --status-borrowed: oklch(0.7 0 0);
+  --status-borrowed-foreground: oklch(0 0 0);
 }
 
 @media (min-width: 40rem) {

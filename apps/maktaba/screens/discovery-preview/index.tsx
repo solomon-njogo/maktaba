@@ -7,7 +7,7 @@ import {
   type DiscoverySelectableBook,
 } from '@/components/discovery-book-modal';
 import { useLibrary } from '@/components/library-provider';
-import { ACCENT, PAPER } from '@/constants/MaktabaPalette';
+import { theme } from '@/constants/design-system';
 import { ApiError, enrichCatalogCandidate } from '@/lib/api/books';
 import {
   buildExclusionIndex,
@@ -23,6 +23,8 @@ import { cleanIsbnString, isCompleteIsbn, normalizeToIsbn13 } from '@/lib/isbn';
 import { createLocalBook } from '@/lib/offline/books-repository';
 import { localToday, STATUS_META } from '@/lib/status';
 import type { BookStatus, CatalogSearchCandidate } from '@/types/books';
+
+const { color, presets } = theme;
 
 const STATUS_ROUTES: Record<
   BookStatus,
@@ -311,7 +313,7 @@ export default function DiscoveryPreviewScreen() {
   if (!selected) {
     return (
       <View style={styles.loading}>
-        <ActivityIndicator color={ACCENT} />
+        <ActivityIndicator color={color.accent} />
       </View>
     );
   }
@@ -333,9 +335,8 @@ export default function DiscoveryPreviewScreen() {
 
 const styles = StyleSheet.create({
   loading: {
-    flex: 1,
+    ...presets.surface.screen,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: PAPER,
   },
 });

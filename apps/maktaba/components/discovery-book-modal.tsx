@@ -14,20 +14,13 @@ import {
 import { SymbolView } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import {
-  ACCENT,
-  ACCENT_SOFT,
-  BORDER,
-  CARD,
-  INK,
-  MUTED,
-  ON_ACCENT,
-  PAPER,
-} from '@/constants/MaktabaPalette';
+import { theme } from '@/constants/design-system';
 import { cleanIsbnString, isCompleteIsbn } from '@/lib/isbn';
 import { STATUS_META } from '@/lib/status';
 import type { LocalBook } from '@/lib/offline/types';
 import type { BookStatus, CatalogSearchCandidate } from '@/types/books';
+
+const { color, type, space, radius, presets } = theme;
 
 export type DiscoverySelectableBook = CatalogSearchCandidate & {
   reason?: string;
@@ -183,7 +176,7 @@ export function DiscoveryBookModal({
                       android: 'menu_book',
                       web: 'menu_book',
                     }}
-                    tintColor={MUTED}
+                    tintColor={color.muted}
                     size={42}
                   />
                   <Text style={styles.heroPlaceholderTitle} numberOfLines={3}>
@@ -215,7 +208,7 @@ export function DiscoveryBookModal({
                     android: 'close',
                     web: 'close',
                   }}
-                  tintColor={INK}
+                  tintColor={color.ink}
                   size={18}
                 />
               </Pressable>
@@ -241,7 +234,7 @@ export function DiscoveryBookModal({
                       ]}>
                       <SymbolView
                         name={tab.icon as never}
-                        tintColor={active ? ON_ACCENT : INK}
+                        tintColor={active ? color.onAccent : color.ink}
                         size={17}
                       />
                       <Text
@@ -301,7 +294,7 @@ export function DiscoveryBookModal({
                   )
                 ) : enriching ? (
                   <View style={styles.enrichRow}>
-                    <ActivityIndicator size="small" color={ACCENT} />
+                    <ActivityIndicator size="small" color={color.accent} />
                     <Text style={styles.mutedSmall}>Fetching synopsis…</Text>
                   </View>
                 ) : (
@@ -350,7 +343,7 @@ export function DiscoveryBookModal({
                         value={editIsbn}
                         onChangeText={onChangeIsbn}
                         placeholder="ISBN-10 or ISBN-13"
-                        placeholderTextColor={MUTED}
+                        placeholderTextColor={color.muted}
                         autoCapitalize="characters"
                         autoCorrect={false}
                         style={styles.input}
@@ -380,7 +373,7 @@ export function DiscoveryBookModal({
                       saving && styles.primaryBtnDisabled,
                     ]}>
                     {saving ? (
-                      <ActivityIndicator color={ON_ACCENT} />
+                      <ActivityIndicator color={color.onAccent} />
                     ) : (
                       <Text style={styles.primaryBtnText}>
                         {saveCtaLabel(targetStatus)}
@@ -397,17 +390,16 @@ export function DiscoveryBookModal({
 
 const styles = StyleSheet.create({
   modalRoot: {
-    flex: 1,
-    backgroundColor: PAPER,
+    ...presets.surface.screen,
   },
   scroll: {
     flex: 1,
-    backgroundColor: PAPER,
+    backgroundColor: color.paper,
   },
   heroWrap: {
     width: '100%',
     height: 360,
-    backgroundColor: CARD,
+    backgroundColor: color.card,
     position: 'relative',
     overflow: 'hidden',
   },
@@ -421,53 +413,47 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 32,
     gap: 10,
-    backgroundColor: CARD,
+    backgroundColor: color.card,
     borderBottomWidth: 1,
-    borderBottomColor: BORDER,
+    borderBottomColor: color.border,
   },
   heroPlaceholderTitle: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: INK,
+    ...type.title,
     textAlign: 'center',
   },
   heroPlaceholderAuthor: {
-    fontSize: 15,
-    color: MUTED,
+    ...type.control,
+    color: color.muted,
     textAlign: 'center',
   },
   closeBtn: {
     position: 'absolute',
-    right: 16,
+    right: space.lg,
     width: 40,
     height: 40,
     borderRadius: 20,
     backgroundColor: 'rgba(255, 255, 255, 0.92)',
     borderWidth: 1,
-    borderColor: BORDER,
+    borderColor: color.border,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOpacity: 0.12,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
+    ...presets.shadow.soft,
   },
   body: {
     paddingHorizontal: 22,
-    paddingTop: 20,
-    gap: 20,
-    backgroundColor: PAPER,
+    paddingTop: space.gutter,
+    gap: space.gutter,
+    backgroundColor: color.paper,
   },
   pillBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: CARD,
+    backgroundColor: color.card,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: BORDER,
-    padding: 4,
-    gap: 4,
+    borderColor: color.border,
+    padding: space.xs,
+    gap: space.xs,
   },
   pillSegment: {
     flex: 1,
@@ -475,75 +461,72 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
-    paddingHorizontal: 4,
-    paddingVertical: 8,
+    gap: space.xs,
+    paddingHorizontal: space.xs,
+    paddingVertical: space.sm,
   },
   pillSegmentActive: {
-    backgroundColor: ACCENT,
+    backgroundColor: color.accent,
   },
   pillLabel: {
     fontSize: 10,
     fontWeight: '700',
     letterSpacing: 0.5,
-    color: INK,
+    color: color.ink,
   },
   pillLabelActive: {
-    color: ON_ACCENT,
+    color: color.onAccent,
   },
   titleBlock: {
-    gap: 4,
+    gap: space.xs,
   },
   title: {
     fontSize: 23,
     fontWeight: '700',
-    color: INK,
+    color: color.ink,
     letterSpacing: -0.3,
     lineHeight: 29,
   },
   author: {
-    fontSize: 16,
-    color: MUTED,
+    ...type.body,
+    color: color.muted,
     lineHeight: 22,
   },
   meta: {
-    fontSize: 13,
-    color: MUTED,
+    ...type.label,
     marginTop: 2,
   },
   reasonPill: {
     alignSelf: 'flex-start',
     marginTop: 6,
-    backgroundColor: ACCENT_SOFT,
-    borderRadius: 999,
+    backgroundColor: color.accentSoft,
+    borderRadius: radius.pill,
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: space.xs,
   },
   reasonPillText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: ACCENT,
+    ...type.caption,
+    color: color.accent,
   },
   descriptionBlock: {
-    gap: 8,
+    gap: space.sm,
   },
   sectionHeading: {
-    fontSize: 17,
+    ...type.body,
     fontWeight: '700',
-    color: INK,
+    color: color.ink,
   },
   descriptionTextWrap: {
     gap: 6,
   },
   descriptionText: {
-    fontSize: 15,
-    color: MUTED,
+    ...type.secondary,
     lineHeight: 23,
   },
   readMoreText: {
-    fontSize: 13,
+    ...type.label,
     fontWeight: '700',
-    color: ACCENT,
+    color: color.accent,
     letterSpacing: 0.4,
   },
   toggleInlineBtn: {
@@ -553,17 +536,16 @@ const styles = StyleSheet.create({
   enrichRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingVertical: 4,
+    gap: space.sm,
+    paddingVertical: space.xs,
   },
   mutedSmall: {
-    fontSize: 13,
-    color: MUTED,
+    ...type.label,
     lineHeight: 19,
   },
   actionBlock: {
-    gap: 12,
-    paddingTop: 4,
+    gap: space.md,
+    paddingTop: space.xs,
   },
   isbnEditorWrap: {
     gap: 6,
@@ -574,15 +556,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   fieldLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: MUTED,
+    ...type.caption,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
   isbnHint: {
-    fontSize: 12,
-    color: MUTED,
+    ...type.caption,
+    fontWeight: '500',
   },
   isbnSummaryRow: {
     flexDirection: 'row',
@@ -591,45 +571,33 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
   },
   linkText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: ACCENT,
+    ...type.label,
+    color: color.accent,
   },
   input: {
-    backgroundColor: CARD,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
-    color: INK,
+    ...presets.control.field,
   },
   noticeBanner: {
-    backgroundColor: CARD,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 12,
+    ...presets.surface.card,
+    padding: space.md,
   },
   noticeText: {
-    fontSize: 14,
-    color: INK,
+    ...type.footnote,
+    color: color.ink,
     lineHeight: 20,
   },
   primaryBtn: {
-    backgroundColor: ACCENT,
+    ...presets.control.base,
+    ...presets.control.primary,
     borderRadius: 14,
     minHeight: 50,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: space.lg,
   },
   primaryBtnDisabled: {
     opacity: 0.55,
   },
   primaryBtnText: {
-    color: ON_ACCENT,
+    ...presets.control.primaryText,
     fontSize: 16,
     fontWeight: '700',
   },

@@ -36,7 +36,7 @@ A personal ISBN-keyed shelf and reading pipeline for one owner's physical volume
 
 - Name: Maktaba.
 - Terminology follows `GLOSSARY.md` (Book, ISBN, Status, Reading, Shelf, To-Buy, Borrowed).
-- Existing warm light UI and shadcn primitives are the incumbent system; this UX pass preserves that world.
+- The UI is monochrome: black, white, and neutral gray. shadcn primitives stay; color is not part of the system.
 
 ## Evidence on Hand
 

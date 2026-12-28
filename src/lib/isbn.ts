@@ -77,6 +77,133 @@ export function isbnFromBarcode(text: string): string | null {
   return null
 }
 
+const OCR_DIGIT_MAP: Record<string, string> = {
+  O: "0",
+  Q: "0",
+  D: "0",
+  I: "1",
+  L: "1",
+  "|": "1",
+  "!": "1",
+  Z: "2",
+  S: "5",
+  B: "8",
+  G: "6",
+}
+
+function ocrToIsbnChars(raw: string): string {
+  let out = ""
+  for (const ch of raw) {
+    if (ch === "-" || ch === "–" || ch === "—" || ch === "." || /\s/.test(ch)) {
+      continue
+    }
+    const upper = ch.toUpperCase()
+    out += OCR_DIGIT_MAP[upper] ?? OCR_DIGIT_MAP[ch] ?? upper
+  }
+  return out
+}
+
+export function isValidIsbn10Checksum(cleaned: string): boolean {
+  if (cleaned.length !== 10 || !ISBN_10.test(cleaned)) return false
+  let sum = 0
+  for (let i = 0; i < 9; i += 1) {
+    sum += Number(cleaned[i]) * (10 - i)
+  }
+  sum += cleaned[9] === "X" ? 10 : Number(cleaned[9])
+  return sum % 11 === 0
+}
+
+export function isValidIsbn13Checksum(cleaned: string): boolean {
+  if (cleaned.length !== 13 || !ISBN_13.test(cleaned)) return false
+  let sum = 0
+  for (let i = 0; i < 12; i += 1) {
+    const digit = Number(cleaned[i])
+    sum += i % 2 === 0 ? digit : digit * 3
+  }
+  const check = (10 - (sum % 10)) % 10
+  return check === Number(cleaned[12])
+}
+
+export function isValidIsbnChecksum(cleaned: string): boolean {
+  if (cleaned.length === 10) return isValidIsbn10Checksum(cleaned)
+  if (cleaned.length === 13) return isValidIsbn13Checksum(cleaned)
+  return false
+}
+
+function canonicalOcrIsbn(cleaned: string): string | null {
+  if (
+    cleaned.length === 13 &&
+    isLookupReadyIsbn(cleaned) &&
+    isLikelyIsbn13Prefix(cleaned) &&
+    isValidIsbn13Checksum(cleaned)
+  ) {
+    return cleaned
+  }
+  if (
+    cleaned.length === 10 &&
+    isLookupReadyIsbn(cleaned) &&
+    isValidIsbn10Checksum(cleaned)
+  ) {
+    return isbn10ToIsbn13(cleaned)
+  }
+  return null
+}
+
+function collectWindowedIsbns(cleaned: string, into: string[]) {
+  const thirteens: string[] = []
+  const exact = canonicalOcrIsbn(cleaned)
+  if (exact && cleaned.length === 13) thirteens.push(exact)
+
+  for (let i = 0; i <= cleaned.length - 13; i += 1) {
+    const isbn = canonicalOcrIsbn(cleaned.slice(i, i + 13))
+    if (isbn) thirteens.push(isbn)
+  }
+  if (thirteens.length > 0) {
+    into.push(...thirteens)
+    return
+  }
+
+  if (exact) into.push(exact)
+  for (let i = 0; i <= cleaned.length - 10; i += 1) {
+    const isbn = canonicalOcrIsbn(cleaned.slice(i, i + 10))
+    if (isbn) into.push(isbn)
+  }
+}
+
+/** Extract checksum-valid ISBNs from OCR or other free text. Prefers ISBN-13. */
+export function isbnsFromText(text: string): string[] {
+  const normalized = text.replace(/\u00a0/g, " ")
+  const found: string[] = []
+  const labeled =
+    /ISBN(?:[\s\-–—]*1[03])?[:.\s]*([0-9A-Za-z|!\-–—.\s]{8,28})/gi
+  for (const match of normalized.matchAll(labeled)) {
+    collectWindowedIsbns(ocrToIsbnChars(match[1] ?? ""), found)
+  }
+
+  const runs =
+    /[0-9OQDIlL|!ZzSsBGbGxX][0-9OQDIlL|!ZzSsBGbGxX\-–—.\s]{8,32}[0-9XxOQDIlL|!ZzSsBGbG]/g
+  for (const match of normalized.matchAll(runs)) {
+    collectWindowedIsbns(ocrToIsbnChars(match[0] ?? ""), found)
+  }
+
+  const seen = new Set<string>()
+  const unique: string[] = []
+  for (const isbn of found) {
+    if (seen.has(isbn)) continue
+    seen.add(isbn)
+    unique.push(isbn)
+  }
+  unique.sort(
+    (a, b) => Number(isLikelyIsbn13Prefix(b)) - Number(isLikelyIsbn13Prefix(a))
+  )
+  return unique
+}
+
+/** Best ISBN found in OCR or other free text, or null. */
+export function isbnFromText(text: string): string | null {
+  return isbnsFromText(text)[0] ?? null
+}
+
 export function appendIsbnToInput(raw: string, isbn: string): string {
   const existing = parseIsbnList(raw)
   if (existing.includes(isbn)) return raw

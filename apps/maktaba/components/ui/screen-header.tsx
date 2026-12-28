@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { SymbolView } from 'expo-symbols';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { ACCENT, BORDER, CARD, INK, MUTED } from '@/constants/MaktabaPalette';
+import { theme } from '@/constants/design-system';
 
 type Props = {
   title: string;
@@ -49,7 +49,7 @@ export function ScreenHeader({
                 android: searchOpen ? 'close' : 'search',
                 web: searchOpen ? 'close' : 'search',
               }}
-              tintColor={ACCENT}
+              tintColor={theme.color.accent}
               size={22}
             />
           </Pressable>
@@ -61,7 +61,7 @@ export function ScreenHeader({
           value={searchQuery}
           onChangeText={onChangeQuery}
           placeholder={searchPlaceholder}
-          placeholderTextColor={MUTED}
+          placeholderTextColor={theme.color.muted}
           autoCapitalize="none"
           autoCorrect={false}
           autoFocus
@@ -77,26 +77,23 @@ export function ScreenHeader({
 
 const styles = StyleSheet.create({
   wrap: {
-    gap: 12,
-    marginBottom: 8,
+    gap: theme.space.md,
+    marginBottom: theme.space.sm,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: theme.space.md,
   },
   title: {
     flex: 1,
-    fontSize: 34,
-    fontWeight: '700',
-    color: INK,
-    letterSpacing: -0.6,
+    ...theme.type.largeTitle,
   },
   actions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: theme.space.xs,
   },
   iconBtn: {
     width: 40,
@@ -109,13 +106,6 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   search: {
-    backgroundColor: CARD,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
-    color: INK,
+    ...theme.presets.control.field,
   },
 });

@@ -18,15 +18,7 @@ import { BookRow } from '@/components/ui/book-row';
 import { CoverStack } from '@/components/ui/cover-stack';
 import { ScreenHeader } from '@/components/ui/screen-header';
 import { Section } from '@/components/ui/section';
-import {
-  ACCENT,
-  BORDER,
-  CARD,
-  INK,
-  MUTED,
-  ON_ACCENT,
-  PAPER,
-} from '@/constants/MaktabaPalette';
+import { theme } from '@/constants/design-system';
 import { ApiError, fetchDiscovery, searchCatalog } from '@/lib/api/books';
 import {
   buildExclusionIndex,
@@ -51,6 +43,8 @@ import type {
   DiscoveryResponse,
   DiscoveryTasteSummary,
 } from '@/types/books';
+
+const { color, type, space, radius, presets } = theme;
 
 function formatTasteContext(profile: DiscoveryTasteSummary | null): string | null {
   if (!profile || profile.mode !== 'personalized') return null;
@@ -424,7 +418,7 @@ export default function DiscoveryScreen() {
       style={styles.root}
       contentContainerStyle={{
         paddingTop: insets.top + 12,
-        paddingBottom: insets.bottom + 100,
+        paddingBottom: insets.bottom + 168,
       }}
       keyboardShouldPersistTaps="handled"
       refreshControl={
@@ -437,8 +431,8 @@ export default function DiscoveryScreen() {
               : triggerFreshPicks();
             void task.finally(() => setRefreshing(false));
           }}
-          tintColor={ACCENT}
-          colors={[ACCENT]}
+          tintColor={color.accent}
+          colors={[color.accent]}
         />
       }>
       <View style={styles.headerPad}>
@@ -461,7 +455,7 @@ export default function DiscoveryScreen() {
         <View style={styles.pad}>
           {searching ? (
             <View style={styles.inlineLoading}>
-              <ActivityIndicator color={ACCENT} />
+              <ActivityIndicator color={color.accent} />
               <Text style={styles.muted}>Searching catalog…</Text>
             </View>
           ) : visibleSearchResults.length === 0 ? (
@@ -485,7 +479,7 @@ export default function DiscoveryScreen() {
         <>
           {loadingBrowse ? (
             <View style={styles.inlineLoading}>
-              <ActivityIndicator color={ACCENT} />
+              <ActivityIndicator color={color.accent} />
               <Text style={styles.muted}>Finding books for your shelf…</Text>
             </View>
           ) : null}
@@ -589,7 +583,7 @@ export default function DiscoveryScreen() {
                         android: 'chevron_right',
                         web: 'chevron_right',
                       }}
-                      tintColor={MUTED}
+                      tintColor={color.muted}
                       size={18}
                     />
                   </Pressable>
@@ -646,7 +640,7 @@ function CatalogRow({
               android: 'add',
               web: 'add',
             }}
-            tintColor={ON_ACCENT}
+            tintColor={color.onAccent}
             size={18}
           />
         </Pressable>
@@ -657,60 +651,48 @@ function CatalogRow({
 
 const styles = StyleSheet.create({
   root: {
-    flex: 1,
-    backgroundColor: PAPER,
+    ...presets.surface.screen,
   },
   headerPad: {
-    paddingHorizontal: 20,
+    paddingHorizontal: space.gutter,
   },
   pad: {
-    paddingHorizontal: 20,
+    paddingHorizontal: space.gutter,
   },
   inlineLoading: {
     alignItems: 'center',
     gap: 10,
-    paddingVertical: 28,
+    paddingVertical: space.section,
   },
   sectionContext: {
-    fontSize: 13,
-    color: MUTED,
-    marginTop: -8,
-    marginBottom: 12,
+    ...type.label,
+    marginTop: -space.sm,
+    marginBottom: space.md,
     lineHeight: 18,
   },
   muted: {
-    fontSize: 15,
-    color: MUTED,
+    ...type.secondary,
     lineHeight: 22,
   },
   error: {
-    fontSize: 14,
-    color: '#8B3A3A',
-    marginBottom: 4,
+    ...type.footnote,
+    color: color.ink,
+    marginBottom: space.xs,
   },
   errorBanner: {
-    backgroundColor: '#FDF5F5',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E5C4C4',
-    padding: 14,
-    marginBottom: 16,
+    ...presets.surface.card,
+    padding: space.row,
+    marginBottom: space.lg,
   },
   listCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    backgroundColor: CARD,
+    gap: space.row,
+    ...presets.surface.card,
     borderRadius: 16,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 14,
+    padding: space.row,
     marginBottom: 10,
-    shadowColor: '#2C2416',
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 1,
+    ...presets.shadow.soft,
   },
   listMeta: {
     flex: 1,
@@ -718,19 +700,16 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   listName: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: INK,
+    ...type.rowTitle,
   },
   listHint: {
-    fontSize: 13,
-    color: MUTED,
+    ...type.label,
   },
   addBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: ACCENT,
+    backgroundColor: color.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -738,8 +717,8 @@ const styles = StyleSheet.create({
     opacity: 0.9,
   },
   linkText: {
-    fontSize: 14,
+    ...type.footnote,
     fontWeight: '600',
-    color: ACCENT,
+    color: color.accent,
   },
 });

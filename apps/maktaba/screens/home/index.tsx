@@ -24,14 +24,7 @@ import {
   type ReorderScroller,
 } from '@/components/ui/reorderable-list';
 import { ScreenHeader } from '@/components/ui/screen-header';
-import {
-  ACCENT,
-  BORDER,
-  CARD,
-  INK,
-  MUTED,
-  PAPER,
-} from '@/constants/MaktabaPalette';
+import { theme } from '@/constants/design-system';
 import { getTbrOrder, saveTbrOrder } from '@/lib/tbr-order';
 import {
   bookMatchesQuery,
@@ -39,6 +32,8 @@ import {
   booksWaitingToStart,
   booksWithStatus,
 } from '@/lib/shelf';
+
+const { color, type, space, presets } = theme;
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
@@ -122,7 +117,7 @@ export default function HomeScreen() {
   const showSearchResults = searchOpen && query.trim().length > 0;
   const edgeTop = insets.top + 36;
   const edgeBottom =
-    windowHeight - (Math.max(insets.bottom, 12) + 4) - 56 - 24;
+    windowHeight - (Math.max(insets.bottom, 12) + 4) - 56 - 12 - 56 - 24;
 
   function syncScrollMax() {
     scrollMetrics.current.max = Math.max(
@@ -159,7 +154,7 @@ export default function HomeScreen() {
         styles.content,
         {
           paddingTop: insets.top + 12,
-          paddingBottom: insets.bottom + 100,
+          paddingBottom: insets.bottom + 168,
         },
       ]}
       keyboardShouldPersistTaps="handled"
@@ -181,8 +176,8 @@ export default function HomeScreen() {
         <RefreshControl
           refreshing={refreshing || status.syncing}
           onRefresh={() => void handleRefresh()}
-          tintColor={ACCENT}
-          colors={[ACCENT]}
+          tintColor={color.accent}
+          colors={[color.accent]}
         />
       }>
       <View style={styles.headerPad}>
@@ -209,7 +204,7 @@ export default function HomeScreen() {
                   android: 'check',
                   web: 'check',
                 }}
-                tintColor={ACCENT}
+                tintColor={color.accent}
                 size={22}
               />
             </Pressable>
@@ -337,7 +332,7 @@ export default function HomeScreen() {
                   android: 'format_list_bulleted',
                   web: 'format_list_bulleted',
                 }}
-                tintColor={MUTED}
+                tintColor={color.muted}
                 size={14}
               />
               <Text style={styles.readLaterTitle}>Read Later</Text>
@@ -385,14 +380,13 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   root: {
-    flex: 1,
-    backgroundColor: PAPER,
+    ...presets.surface.screen,
   },
   content: {
     flexGrow: 1,
   },
   headerPad: {
-    paddingHorizontal: 20,
+    paddingHorizontal: space.gutter,
   },
   headerIcon: {
     width: 40,
@@ -402,103 +396,84 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sectionPad: {
-    paddingHorizontal: 20,
+    paddingHorizontal: space.gutter,
   },
   listPad: {
-    paddingHorizontal: 20,
+    paddingHorizontal: space.gutter,
   },
   heroBlock: {
-    marginTop: 8,
-    marginBottom: 28,
+    marginTop: space.sm,
+    marginBottom: space.section,
   },
   readLater: {
-    marginTop: 4,
+    marginTop: space.xs,
   },
   readLaterHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 20,
-    marginBottom: 4,
+    gap: space.sm,
+    paddingHorizontal: space.gutter,
+    marginBottom: space.xs,
   },
   readLaterTitle: {
-    fontSize: 12,
+    ...type.caption,
     fontWeight: '700',
-    color: MUTED,
     letterSpacing: 1.2,
     textTransform: 'uppercase',
   },
   errorBanner: {
-    backgroundColor: '#FDF5F5',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E5C4C4',
-    padding: 14,
-    marginHorizontal: 20,
-    marginBottom: 16,
+    ...presets.surface.card,
+    padding: space.row,
+    marginHorizontal: space.gutter,
+    marginBottom: space.lg,
     borderLeftWidth: 4,
-    borderLeftColor: '#8B3A3A',
+    borderLeftColor: color.ink,
   },
   errorBannerTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#8B3A3A',
-    marginBottom: 4,
+    ...type.control,
+    color: color.ink,
+    marginBottom: space.xs,
   },
   errorBannerHint: {
-    fontSize: 13,
-    color: MUTED,
+    ...type.label,
+    fontWeight: '400',
   },
   pendingBanner: {
-    backgroundColor: CARD,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 14,
-    marginHorizontal: 20,
-    marginBottom: 16,
+    ...presets.surface.card,
+    padding: space.row,
+    marginHorizontal: space.gutter,
+    marginBottom: space.lg,
     borderLeftWidth: 4,
-    borderLeftColor: MUTED,
+    borderLeftColor: color.muted,
   },
   pendingBannerTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: INK,
-    marginBottom: 4,
+    ...type.rowTitle,
+    marginBottom: space.xs,
   },
   pendingBannerHint: {
-    fontSize: 14,
-    color: MUTED,
+    ...type.footnote,
   },
   coverCard: {
-    // Soft floating cover shadow
-    shadowColor: '#000',
-    shadowOpacity: 0.18,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 8,
+    ...presets.shadow.float,
   },
   heroCover: {
     borderRadius: 18,
-    backgroundColor: CARD,
+    backgroundColor: color.card,
   },
   coverPlaceholder: {
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 20,
+    padding: space.gutter,
     borderWidth: 1,
-    borderColor: BORDER,
+    borderColor: color.border,
   },
   coverPlaceholderText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: MUTED,
+    ...type.rowTitle,
+    color: color.muted,
     textAlign: 'center',
   },
   empty: {
-    fontSize: 15,
-    color: MUTED,
-    lineHeight: 22,
+    ...type.secondary,
   },
   cardPressed: {
     opacity: 0.9,

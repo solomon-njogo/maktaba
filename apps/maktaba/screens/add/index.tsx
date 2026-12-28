@@ -21,15 +21,7 @@ import {
   useCameraAvailable,
 } from '@/components/isbn-barcode-scanner';
 import { useLibrary } from '@/components/library-provider';
-import {
-  ACCENT,
-  BORDER,
-  CARD,
-  INK,
-  MUTED,
-  ON_ACCENT,
-  PAPER,
-} from '@/constants/MaktabaPalette';
+import { theme } from '@/constants/design-system';
 import { ApiError, lookupBook } from '@/lib/api/books';
 import {
   appendIsbnToInput,
@@ -38,9 +30,12 @@ import {
   isLookupReadyIsbn,
   parseIsbnList,
 } from '@/lib/isbn';
+import { isbnFromImageUri, pickIsbnImageUri } from '@/lib/isbn-from-image';
 import { createLocalBook } from '@/lib/offline/books-repository';
 import { STATUS_META } from '@/lib/status';
 import type { BookStatus, FormattedBookResponse } from '@/types/books';
+
+const { color, type, space, radius, presets } = theme;
 
 const LOOKUP_DEBOUNCE_MS = 400;
 const LOOKUP_CONCURRENCY = 4;
@@ -95,6 +90,7 @@ export default function AddScreen() {
   const [scanning, setScanning] = useState(
     Boolean(canScan && !paramIsbn)
   );
+  const [readingPhoto, setReadingPhoto] = useState(false);
   const [scanHint, setScanHint] = useState<string | null>(null);
   const [added, setAdded] = useState<AddedResult | null>(null);
 
@@ -142,6 +138,7 @@ export default function AddScreen() {
     setSaving(false);
     setAddingIsbn(null);
     setScanning(Boolean(opts?.resumeScan && canScan));
+    setReadingPhoto(false);
     setScanHint(null);
   }
 
@@ -539,6 +536,26 @@ export default function AddScreen() {
     setRaw(value);
   }
 
+  async function handleGalleryIsbn() {
+    if (readingPhoto) return;
+    const uri = await pickIsbnImageUri();
+    if (!uri) return;
+    setReadingPhoto(true);
+    setScanHint('Reading ISBN…');
+    try {
+      const isbn = await isbnFromImageUri(uri);
+      if (!isbn) {
+        setScanHint('No ISBN found in that photo');
+        return;
+      }
+      handleScanned(isbn);
+    } catch {
+      setScanHint('Could not read that photo');
+    } finally {
+      setReadingPhoto(false);
+    }
+  }
+
   function handleScanned(isbn: string) {
     setScanHint(null);
     if (bulkMode) {
@@ -636,15 +653,15 @@ export default function AddScreen() {
         <Text style={styles.lead}>
           {scanning
             ? bulkMode
-              ? 'Keep pointing at barcodes. Tap Done when you are finished.'
-              : 'Raise your phone to a barcode.'
+              ? 'Keep pointing at barcodes, or read ISBN pages. Tap Done when you are finished.'
+              : 'Scan the barcode, photograph the ISBN page, or choose a photo.'
             : bulkMode
-              ? 'Paste several ISBNs, or switch back to the camera anytime.'
+              ? 'Paste several ISBNs, scan, or choose photos anytime.'
               : singleIsbn && canScan
                 ? 'Confirm below, or scan a different book.'
                 : canScan
-                  ? 'Type an ISBN, or switch back to the camera.'
-                  : 'Type or paste an ISBN. Details look up automatically when online.'}
+                  ? 'Type an ISBN, scan a barcode, or choose a photo.'
+                  : 'Type an ISBN, or choose a photo of the barcode or ISBN page.'}
         </Text>
 
         {scanning ? (
@@ -660,6 +677,9 @@ export default function AddScreen() {
                   : 'Type ISBN instead'
               }
               onInvalid={() => setScanHint('Not an ISBN barcode')}
+              onNoIsbn={() =>
+                setScanHint('No ISBN found. Try the copyright page or gallery.')
+              }
             />
             <View style={styles.scanMeta}>
               {bulkMode ? (
@@ -705,7 +725,7 @@ export default function AddScreen() {
                     android: 'qr_code_scanner',
                     web: 'qr_code_scanner',
                   }}
-                  tintColor={ACCENT}
+                  tintColor={color.accent}
                   size={20}
                 />
                 <Text style={styles.scanReturnText}>
@@ -713,6 +733,34 @@ export default function AddScreen() {
                 </Text>
               </Pressable>
             ) : null}
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Choose ISBN photo from gallery"
+              disabled={readingPhoto}
+              onPress={() => void handleGalleryIsbn()}
+              style={({ pressed }) => [
+                styles.scanReturn,
+                pressed && styles.buttonPressed,
+                readingPhoto && styles.buttonDisabled,
+              ]}>
+              {readingPhoto ? (
+                <ActivityIndicator size="small" color={color.accent} />
+              ) : (
+                <SymbolView
+                  name={{
+                    ios: 'photo.on.rectangle',
+                    android: 'photo_library',
+                    web: 'photo_library',
+                  }}
+                  tintColor={color.accent}
+                  size={20}
+                />
+              )}
+              <Text style={styles.scanReturnText}>
+                {readingPhoto ? 'Reading ISBN…' : 'Choose photo'}
+              </Text>
+            </Pressable>
 
             <View style={styles.fieldHeader}>
               <Text style={styles.label}>{bulkMode ? 'ISBNs' : 'ISBN'}</Text>
@@ -730,7 +778,7 @@ export default function AddScreen() {
                 value={raw}
                 onChangeText={handleRawChange}
                 placeholder={'9780143127741\n9780143127742'}
-                placeholderTextColor={MUTED}
+                placeholderTextColor={color.muted}
                 autoCapitalize="characters"
                 autoCorrect={false}
                 multiline
@@ -743,7 +791,7 @@ export default function AddScreen() {
                 value={raw}
                 onChangeText={handleRawChange}
                 placeholder="978… or 10-digit ISBN"
-                placeholderTextColor={MUTED}
+                placeholderTextColor={color.muted}
                 autoCapitalize="characters"
                 autoCorrect={false}
                 keyboardType="default"
@@ -755,7 +803,7 @@ export default function AddScreen() {
 
             {lookingUp ? (
               <View style={styles.lookingUpRow}>
-                <ActivityIndicator size="small" color={ACCENT} />
+                <ActivityIndicator size="small" color={color.accent} />
                 <Text style={styles.hint}>Looking up…</Text>
               </View>
             ) : null}
@@ -787,7 +835,7 @@ export default function AddScreen() {
 
             {singleRow?.status === 'pending' || (singleIsbn && !singleRow) ? (
               <View style={styles.previewCard}>
-                <ActivityIndicator color={ACCENT} />
+                <ActivityIndicator color={color.accent} />
                 <Text style={styles.hint}>Looking up this ISBN…</Text>
               </View>
             ) : null}
@@ -851,7 +899,7 @@ export default function AddScreen() {
                   value={title}
                   onChangeText={setTitle}
                   placeholder="Book title"
-                  placeholderTextColor={MUTED}
+                  placeholderTextColor={color.muted}
                   style={styles.input}
                 />
                 <Text style={styles.label}>Author</Text>
@@ -859,7 +907,7 @@ export default function AddScreen() {
                   value={author}
                   onChangeText={setAuthor}
                   placeholder="Author"
-                  placeholderTextColor={MUTED}
+                  placeholderTextColor={color.muted}
                   style={styles.input}
                 />
                 <Text style={styles.label}>Genre</Text>
@@ -867,7 +915,7 @@ export default function AddScreen() {
                   value={genre}
                   onChangeText={setGenre}
                   placeholder="Genre"
-                  placeholderTextColor={MUTED}
+                  placeholderTextColor={color.muted}
                   style={styles.input}
                 />
                 <Text style={styles.label}>Status</Text>
@@ -967,7 +1015,7 @@ export default function AddScreen() {
                 addableIsbns.length === 0 && styles.buttonDisabled,
               ]}>
               {saving ? (
-                <ActivityIndicator color={ON_ACCENT} />
+                <ActivityIndicator color={color.onAccent} />
               ) : (
                 <Text style={styles.buttonPrimaryText}>
                   {addableIsbns.length > 0
@@ -991,7 +1039,7 @@ export default function AddScreen() {
                     styles.buttonDisabled,
                 ]}>
                 {saving ? (
-                  <ActivityIndicator color={ON_ACCENT} />
+                  <ActivityIndicator color={color.onAccent} />
                 ) : (
                   <Text style={styles.buttonPrimaryText}>Save to library</Text>
                 )}
@@ -1019,7 +1067,7 @@ export default function AddScreen() {
                 (pressed || saving) && styles.buttonPressed,
               ]}>
               {saving ? (
-                <ActivityIndicator color={ON_ACCENT} />
+                <ActivityIndicator color={color.onAccent} />
               ) : (
                 <Text style={styles.buttonPrimaryText}>Save to library</Text>
               )}
@@ -1034,7 +1082,7 @@ export default function AddScreen() {
                 (pressed || saving) && styles.buttonPressed,
               ]}>
               {saving ? (
-                <ActivityIndicator color={INK} />
+                <ActivityIndicator color={color.ink} />
               ) : (
                 <Text style={styles.buttonSecondaryText}>Save ISBN only</Text>
               )}
@@ -1063,7 +1111,7 @@ function LookupResultRow({
     <View style={styles.batchRow}>
       <View style={styles.batchCoverWrap}>
         {row.status === 'pending' ? (
-          <ActivityIndicator size="small" color={ACCENT} />
+          <ActivityIndicator size="small" color={color.accent} />
         ) : cover ? (
           <Image
             source={{ uri: cover }}
@@ -1132,44 +1180,38 @@ function LookupResultRow({
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   root: {
-    flex: 1,
-    backgroundColor: PAPER,
+    ...presets.surface.screen,
   },
   content: {
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    gap: 14,
+    paddingHorizontal: space.gutter,
+    paddingTop: space.md,
+    gap: space.row,
   },
   lead: {
-    fontSize: 15,
-    color: MUTED,
+    ...type.secondary,
     lineHeight: 22,
   },
   scanReturn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    backgroundColor: CARD,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: BORDER,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
+    gap: space.sm,
+    ...presets.surface.card,
+    paddingVertical: space.md,
+    paddingHorizontal: space.row,
   },
   scanReturnText: {
-    color: ACCENT,
-    fontSize: 15,
-    fontWeight: '600',
+    ...type.control,
+    color: color.accent,
   },
   scanMeta: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: space.md,
   },
   fieldBlock: {
-    gap: 8,
+    gap: space.sm,
   },
   fieldHeader: {
     flexDirection: 'row',
@@ -1177,20 +1219,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   label: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: MUTED,
+    ...type.label,
     letterSpacing: 0.2,
   },
   input: {
-    backgroundColor: CARD,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
+    ...presets.control.field,
     fontSize: 17,
-    color: INK,
   },
   bulkInput: {
     minHeight: 120,
@@ -1199,115 +1233,107 @@ const styles = StyleSheet.create({
   lookingUpRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: space.sm,
   },
   linkText: {
-    fontSize: 14,
+    ...type.footnote,
     fontWeight: '600',
-    color: ACCENT,
+    color: color.accent,
   },
   hint: {
-    fontSize: 14,
-    color: MUTED,
+    ...type.footnote,
   },
   error: {
-    fontSize: 14,
-    color: '#8B4513',
+    ...type.footnote,
+    color: color.ink,
   },
   smallMuted: {
-    fontSize: 12,
-    color: MUTED,
+    ...type.caption,
+    fontWeight: '500',
   },
   previewCard: {
-    backgroundColor: CARD,
+    ...presets.surface.card,
     borderRadius: 14,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 14,
-    gap: 12,
+    padding: space.row,
+    gap: space.md,
   },
   previewTop: {
     flexDirection: 'row',
-    gap: 12,
+    gap: space.md,
   },
   previewCover: {
     width: 72,
     height: 108,
-    borderRadius: 8,
-    backgroundColor: PAPER,
+    borderRadius: radius.chip,
+    backgroundColor: color.paper,
   },
   coverPlaceholder: {
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: BORDER,
+    borderColor: color.border,
   },
   coverPlaceholderText: {
-    fontSize: 11,
-    color: MUTED,
+    ...type.caption,
+    fontWeight: '500',
   },
   previewMeta: {
     flex: 1,
-    gap: 4,
+    gap: space.xs,
     justifyContent: 'center',
   },
   previewTitle: {
     fontSize: 18,
     fontWeight: '700',
-    color: INK,
+    color: color.ink,
   },
   previewAuthor: {
-    fontSize: 14,
-    color: MUTED,
+    ...type.footnote,
   },
   manualBlock: {
-    gap: 8,
+    gap: space.sm,
   },
   statusRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: space.sm,
   },
   statusChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderRadius: radius.chip,
     borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: CARD,
+    borderColor: color.border,
+    backgroundColor: color.card,
   },
   statusChipActive: {
-    backgroundColor: ACCENT,
-    borderColor: ACCENT,
+    backgroundColor: color.accent,
+    borderColor: color.accent,
   },
   statusChipText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: INK,
+    ...type.label,
+    color: color.ink,
   },
   statusChipTextActive: {
-    color: ON_ACCENT,
+    color: color.onAccent,
   },
   batchList: {
-    gap: 8,
+    gap: space.sm,
   },
   batchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: CARD,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: BORDER,
+    ...presets.surface.card,
     padding: 10,
   },
   batchCoverWrap: {
     width: 40,
     height: 60,
     borderRadius: 6,
-    backgroundColor: PAPER,
+    backgroundColor: color.paper,
     borderWidth: 1,
-    borderColor: BORDER,
+    borderColor: color.border,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -1321,69 +1347,64 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   batchTitle: {
-    fontSize: 14,
+    ...type.footnote,
     fontWeight: '600',
-    color: INK,
+    color: color.ink,
   },
   miniButton: {
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    borderRadius: radius.chip,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
   },
   miniButtonPrimaryText: {
-    color: ON_ACCENT,
+    color: color.onAccent,
     fontSize: 13,
     fontWeight: '700',
   },
   miniButtonSecondaryText: {
-    color: INK,
+    color: color.ink,
     fontSize: 13,
     fontWeight: '700',
   },
   discoveryLink: {
-    marginTop: 4,
-    marginBottom: 8,
+    marginTop: space.xs,
+    marginBottom: space.sm,
   },
   footer: {
     borderTopWidth: 1,
-    borderTopColor: BORDER,
-    backgroundColor: PAPER,
-    paddingHorizontal: 20,
-    paddingTop: 12,
+    borderTopColor: color.border,
+    backgroundColor: color.paper,
+    paddingHorizontal: space.gutter,
+    paddingTop: space.md,
   },
   footerStack: {
-    gap: 8,
+    gap: space.sm,
   },
   button: {
-    borderRadius: 12,
-    paddingVertical: 14,
-    alignItems: 'center',
+    ...presets.control.base,
+    borderRadius: radius.control,
   },
   buttonPrimary: {
-    backgroundColor: ACCENT,
+    ...presets.control.primary,
   },
   buttonSecondary: {
-    backgroundColor: CARD,
-    borderWidth: 1,
-    borderColor: BORDER,
+    ...presets.control.secondary,
   },
   buttonGhost: {
     backgroundColor: 'transparent',
   },
   buttonPrimaryText: {
-    color: ON_ACCENT,
+    ...presets.control.primaryText,
     fontSize: 16,
     fontWeight: '700',
   },
   buttonSecondaryText: {
-    color: INK,
+    ...presets.control.secondaryText,
     fontSize: 16,
-    fontWeight: '600',
   },
   buttonGhostText: {
-    color: MUTED,
-    fontSize: 15,
-    fontWeight: '600',
+    ...type.control,
+    color: color.muted,
   },
   buttonPressed: {
     opacity: 0.88,
@@ -1392,24 +1413,22 @@ const styles = StyleSheet.create({
     opacity: 0.45,
   },
   successBlock: {
-    paddingHorizontal: 20,
-    paddingTop: 28,
-    gap: 8,
+    paddingHorizontal: space.gutter,
+    paddingTop: space.section,
+    gap: space.sm,
   },
   successEyebrow: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: MUTED,
+    ...type.label,
   },
   successTitle: {
     fontSize: 28,
     fontWeight: '700',
-    color: INK,
+    color: color.ink,
     letterSpacing: -0.4,
     lineHeight: 34,
   },
   successActions: {
-    paddingHorizontal: 20,
+    paddingHorizontal: space.gutter,
     paddingTop: 24,
     gap: 10,
   },

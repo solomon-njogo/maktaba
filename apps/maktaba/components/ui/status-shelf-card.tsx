@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { CoverStack } from '@/components/ui/cover-stack';
-import { BORDER, CARD, INK, MUTED } from '@/constants/MaktabaPalette';
+import { theme } from '@/constants/design-system';
 
 type Props = {
   label: string;
@@ -30,34 +30,29 @@ export function StatusShelfCard({ label, count, covers, onPress }: Props) {
 const styles = StyleSheet.create({
   card: {
     width: 132,
-    backgroundColor: CARD,
+    ...theme.presets.surface.card,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: BORDER,
-    padding: 14,
-    marginRight: 12,
-    shadowColor: '#2C2416',
-    shadowOpacity: 0.06,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 2,
+    padding: theme.space.row,
+    marginRight: theme.space.md,
+    ...theme.presets.shadow.soft,
   },
   pressed: {
     opacity: 0.92,
   },
   covers: {
     minHeight: 66,
-    marginBottom: 12,
+    marginBottom: theme.space.md,
     justifyContent: 'center',
   },
   label: {
     fontSize: 15,
     fontWeight: '600',
-    color: INK,
+    color: theme.color.ink,
     marginBottom: 2,
   },
   count: {
-    fontSize: 13,
-    color: MUTED,
+    ...theme.type.label,
+    fontWeight: '400',
   },
 });

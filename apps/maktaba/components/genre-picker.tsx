@@ -1,14 +1,9 @@
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
-import {
-  ACCENT,
-  BORDER,
-  CARD,
-  INK,
-  MUTED,
-  ON_ACCENT,
-} from "@/constants/MaktabaPalette";
+import { theme } from "@/constants/design-system";
 import { CURATED_GENRES } from "@/lib/genres";
+
+const { color, radius, presets } = theme;
 
 type Props = {
   value: string;
@@ -29,7 +24,7 @@ export function GenrePicker({
         value={value}
         onChangeText={onChange}
         placeholder={placeholder}
-        placeholderTextColor={MUTED}
+        placeholderTextColor={color.muted}
         style={styles.input}
       />
       <ScrollView
@@ -62,14 +57,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   input: {
-    backgroundColor: CARD,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
-    color: INK,
+    ...presets.control.field,
   },
   chipsRow: {
     flexDirection: "row",
@@ -79,21 +67,21 @@ const styles = StyleSheet.create({
   chip: {
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 999,
+    borderRadius: radius.pill,
     borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: CARD,
+    borderColor: color.border,
+    backgroundColor: color.card,
   },
   chipActive: {
-    backgroundColor: ACCENT,
-    borderColor: ACCENT,
+    backgroundColor: color.accent,
+    borderColor: color.accent,
   },
   chipText: {
     fontSize: 12,
     fontWeight: "600",
-    color: INK,
+    color: color.ink,
   },
   chipTextActive: {
-    color: ON_ACCENT,
+    color: color.onAccent,
   },
 });
