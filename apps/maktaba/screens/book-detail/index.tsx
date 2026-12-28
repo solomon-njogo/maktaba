@@ -2,901 +2,793 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Image,
-  KeyboardAvoidingView,
-  Platform,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { GenrePicker } from '@/components/genre-picker';
-import {
-  IsbnBarcodeScanner,
-  useCameraAvailable,
-} from '@/components/isbn-barcode-scanner';
 import { useBook, useLibrary } from '@/components/library-provider';
-import {
-  ACCENT,
-  ACCENT_SOFT,
-  BORDER,
-  CARD,
-  INK,
-  MUTED,
-  ON_ACCENT,
-  PAPER,
-} from '@/constants/MaktabaPalette';
-import { ApiError } from '@/lib/api/books';
-import { cleanIsbnString, isCompleteIsbn } from '@/lib/isbn';
+import { BookCover } from '@/components/ui/book-cover';
+import { Hairline } from '@/components/ui/hairline';
+import { ProgressBar } from '@/components/ui/progress-bar';
+import { StatusPill } from '@/components/ui/status-pill';
+import { colors, fonts, spacing } from '@/constants/theme';
+import { cleanIsbnString } from '@/lib/isbn';
 import {
   removeLocalBook,
   updateLocalBook,
 } from '@/lib/offline/books-repository';
-import { STATUS_META, statusMovePatch } from '@/lib/status';
-import type { BookStatus, BorrowedFlag } from '@/types/books';
+import { localToday, statusMovePatch } from '@/lib/status';
+import type { BookFormat, BookStatus } from '@/types/books';
 
-const STATUS_CHOICES: BookStatus[] = ['TBR', 'Reading', 'Done', 'To-Buy'];
-const SHELF_TARGETS: BookStatus[] = ['TBR', 'Reading'];
-
-const SHELF_SEGMENTS: {
-  status: BookStatus;
-  label: string;
-  ios: string;
-  android: string;
-}[] = [
-  {
-    status: 'TBR',
-    label: 'Up Next',
-    ios: 'list.bullet',
-    android: 'format_list_bulleted',
-  },
-  {
-    status: 'Reading',
-    label: 'Reading',
-    ios: 'book',
-    android: 'menu_book',
-  },
-  {
-    status: 'Done',
-    label: 'Finished',
-    ios: 'checkmark',
-    android: 'check',
-  },
+const STATUS_OPTIONS: { value: BookStatus; label: string }[] = [
+  { value: 'TBR', label: 'Unread' },
+  { value: 'Reading', label: 'Reading' },
+  { value: 'Done', label: 'Finished' },
+  { value: 'DNF', label: 'DNF' },
+  { value: 'To-Buy', label: 'Wishlist' },
 ];
 
-const DESCRIPTION_PREVIEW = 220;
+const FORMAT_OPTIONS: BookFormat[] = [
+  'Hardcover',
+  'Paperback',
+  'Ebook',
+  'Audiobook',
+];
+
+const DESCRIPTION_PREVIEW = 180;
 
 type Props = {
   isbn: string;
 };
 
 export default function BookDetailScreen({ isbn }: Props) {
+  const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { height: windowHeight } = useWindowDimensions();
   const code = cleanIsbnString(isbn);
   const { book, ready, missing } = useBook(code);
   const { refresh } = useLibrary();
-  const canScan = useCameraAvailable();
 
-  const [isbnInput, setIsbnInput] = useState(code);
-  const [title, setTitle] = useState('');
-  const [author, setAuthor] = useState('');
-  const [genre, setGenre] = useState('');
-  const [description, setDescription] = useState('');
-  const [status, setStatus] = useState<BookStatus>('TBR');
-  const [borrowed, setBorrowed] = useState<BorrowedFlag>('No');
-  const [borrowedBy, setBorrowedBy] = useState('');
+  const [descExpanded, setDescExpanded] = useState(false);
+  const [pageModalOpen, setPageModalOpen] = useState(false);
+  const [pageInput, setPageInput] = useState('');
+  const [totalInput, setTotalInput] = useState('');
+  const [loanModalOpen, setLoanModalOpen] = useState(false);
+  const [borrowerInput, setBorrowerInput] = useState('');
   const [saving, setSaving] = useState(false);
-  const [descriptionExpanded, setDescriptionExpanded] = useState(false);
-  const [editing, setEditing] = useState(false);
-
-  // "Bought — Move to Shelf" override flow for To-Buy books
-  const [boughtOpen, setBoughtOpen] = useState(false);
-  const [boughtIsbn, setBoughtIsbn] = useState(code);
-  const [boughtStatus, setBoughtStatus] = useState<BookStatus>('TBR');
-  const [scanningBought, setScanningBought] = useState(false);
 
   useEffect(() => {
     if (!book) return;
-    const currentIsbn = book.ISBN ?? code;
-    setIsbnInput(currentIsbn);
-    setBoughtIsbn(currentIsbn);
-    setTitle(book.Title);
-    setAuthor(book.Author);
-    setGenre(book.Genre ?? '');
-    setDescription(book.Description ?? '');
-    setStatus(book.Status);
-    setBorrowed(book.Borrowed ?? 'No');
-    setBorrowedBy(book.BorrowedBy ?? '');
-  }, [book, code]);
+    setPageInput(String(book.CurrentPage ?? 0));
+    setTotalInput(book.TotalPages ? String(book.TotalPages) : '');
+    setBorrowerInput(book.BorrowedBy ?? '');
+  }, [book]);
 
-  const coverHeight = Math.round(windowHeight * 0.48);
-  const coverUri = book?.coverUrl ?? book?.Thumbnail;
-  const descriptionText = (book?.Description ?? description).trim();
-  const descriptionNeedsMore = descriptionText.length > DESCRIPTION_PREVIEW;
-  const visibleDescription = useMemo(() => {
-    if (!descriptionText) return '';
-    if (descriptionExpanded || !descriptionNeedsMore) return descriptionText;
-    return `${descriptionText.slice(0, DESCRIPTION_PREVIEW).trimEnd()}…`;
-  }, [descriptionExpanded, descriptionNeedsMore, descriptionText]);
-
-  async function handleMarkBought() {
-    if (!code || !book) return;
-    const nextIsbn = cleanIsbnString(boughtIsbn);
-    if (!nextIsbn || !isCompleteIsbn(nextIsbn)) {
-      Alert.alert('Invalid ISBN', 'Enter or scan a valid ISBN-10 or ISBN-13.');
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const patch = {
-        ...statusMovePatch(book, boughtStatus),
-        ISBN: nextIsbn,
-        Genre: genre.trim(),
-        Description: description.trim(),
-      };
-      await updateLocalBook(code, patch);
-      await refresh();
-      setBoughtOpen(false);
-      setScanningBought(false);
-      if (nextIsbn !== code) {
-        router.replace(`/books/${nextIsbn}`);
-      }
-      Alert.alert(
-        'Moved to shelf',
-        `“${book.Title}” is now ${STATUS_META[boughtStatus].label} (ISBN ${nextIsbn}).`
-      );
-    } catch (error) {
-      Alert.alert(
-        'Update failed',
-        error instanceof ApiError ? error.message : 'Could not move book.'
-      );
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleStatusChange(next: BookStatus) {
-    if (!code || !book || next === book.Status || saving) return;
-    setStatus(next);
-    setSaving(true);
-    try {
-      await updateLocalBook(code, statusMovePatch(book, next));
-      await refresh();
-    } catch (error) {
-      setStatus(book.Status);
-      Alert.alert(
-        'Update failed',
-        error instanceof ApiError ? error.message : 'Could not update status.'
-      );
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleSave() {
-    if (!code || !book) return;
-    if (!title.trim()) {
-      Alert.alert('Title required', 'A title is required.');
-      return;
-    }
-    const nextIsbn = cleanIsbnString(isbnInput);
-    if (!nextIsbn || !isCompleteIsbn(nextIsbn)) {
-      Alert.alert('Invalid ISBN', 'A valid ISBN-10 or ISBN-13 is required.');
-      return;
-    }
-    if (borrowed === 'Yes' && !borrowedBy.trim()) {
-      Alert.alert('Borrower', 'Who borrowed this title?');
-      return;
-    }
-
-    let patch = statusMovePatch(book, status);
-    patch = {
-      ...patch,
-      ...(nextIsbn !== code ? { ISBN: nextIsbn } : {}),
-      Title: title.trim(),
-      Author: author.trim(),
-      Genre: genre.trim(),
-      Description: description.trim(),
-      Status: status,
-      Borrowed: borrowed,
-      ...(borrowed === 'Yes'
-        ? { BorrowedBy: borrowedBy.trim() }
-        : {
-            BorrowedBy: undefined,
-            BorrowedOn: undefined,
-            BorrowedUntil: undefined,
-          }),
-    };
-
-    setSaving(true);
-    try {
-      await updateLocalBook(code, patch);
-      await refresh();
-      if (nextIsbn !== code) {
-        router.replace(`/books/${nextIsbn}`);
-      }
-      setEditing(false);
-      Alert.alert('Saved', 'Your changes were saved.');
-    } catch (error) {
-      Alert.alert(
-        'Save failed',
-        error instanceof ApiError ? error.message : 'Update failed.'
-      );
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function confirmDelete() {
-    if (!code || !book) return;
-    Alert.alert(
-      'Remove book?',
-      `Remove “${book.Title}” from your library?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => void handleDelete(),
-        },
-      ]
-    );
-  }
-
-  async function handleDelete() {
-    if (!code) return;
-    setSaving(true);
-    try {
-      await removeLocalBook(code);
-      await refresh();
-      router.back();
-    } catch (error) {
-      Alert.alert(
-        'Delete failed',
-        error instanceof ApiError ? error.message : 'Could not remove book.'
-      );
-    } finally {
-      setSaving(false);
-    }
-  }
+  const sortedNotes = useMemo(() => {
+    if (!book?.Notes?.length) return [];
+    return [...book.Notes].sort((a, b) => {
+      const pageA = a.page ?? Number.MAX_SAFE_INTEGER;
+      const pageB = b.page ?? Number.MAX_SAFE_INTEGER;
+      if (pageA !== pageB) return pageA - pageB;
+      return a.createdAt.localeCompare(b.createdAt);
+    });
+  }, [book?.Notes]);
 
   if (!ready) {
     return (
-      <View style={styles.centered}>
-        <ActivityIndicator color={ACCENT} />
-        <Text style={styles.muted}>Loading…</Text>
+      <View style={styles.center}>
+        <ActivityIndicator color={colors.cobalt} />
       </View>
     );
   }
 
   if (missing || !book) {
     return (
-      <View style={styles.centered}>
-        <Text style={styles.title}>Book not found</Text>
-        <Text style={styles.muted}>This ISBN is not in your library.</Text>
-        <Pressable onPress={() => router.back()} style={styles.buttonSecondary}>
-          <Text style={styles.buttonSecondaryText}>Go back</Text>
+      <View style={styles.center}>
+        <Text style={styles.missingTitle}>Book not found</Text>
+        <Pressable onPress={() => router.back()} style={styles.outlineBtn}>
+          <Text style={styles.outlineBtnText}>Close</Text>
         </Pressable>
       </View>
     );
   }
 
-  const activeShelfStatus: BookStatus =
-    status === 'To-Buy' ? 'TBR' : status;
+  const currentIsbn = book.ISBN ?? code;
+  const current = book.CurrentPage ?? 0;
+  const total = book.TotalPages ?? 0;
+  const ratio = total > 0 ? Math.min(1, current / total) : 0;
+  const pct = total > 0 ? Math.round(ratio * 100) : 0;
+  const desc = book.Description?.trim() ?? '';
+  const descTruncated = desc.length > DESCRIPTION_PREVIEW && !descExpanded;
+  const totalReads = (book.RereadCount ?? 0) + (book.Status === 'Done' ? 1 : 0);
+
+  async function handleStatusChange(next: BookStatus) {
+    if (!book || next === book.Status) return;
+    const patch = statusMovePatch(book, next);
+    if (next === 'Done' && book.TotalPages && !book.CurrentPage) {
+      patch.CurrentPage = book.TotalPages;
+    }
+    await updateLocalBook(currentIsbn, patch);
+  }
+
+  async function handleFormatChange(next: BookFormat) {
+    await updateLocalBook(currentIsbn, { Format: next });
+  }
+
+  async function handleSavePage() {
+    setSaving(true);
+    try {
+      const parsedPage = Math.max(0, parseInt(pageInput.trim() || '0', 10) || 0);
+      const parsedTotal = parseInt(totalInput.trim() || '0', 10);
+      const validTotal =
+        Number.isFinite(parsedTotal) && parsedTotal > 0 ? parsedTotal : undefined;
+      const clampedPage = validTotal ? Math.min(parsedPage, validTotal) : parsedPage;
+      await updateLocalBook(currentIsbn, {
+        CurrentPage: clampedPage,
+        ...(validTotal ? { TotalPages: validTotal } : {}),
+      });
+      setPageModalOpen(false);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleLogReread() {
+    const nextCount = (book?.RereadCount ?? 0) + 1;
+    const nextDates = [...(book?.RereadDates ?? []), localToday()];
+    await updateLocalBook(currentIsbn, {
+      RereadCount: nextCount,
+      RereadDates: nextDates,
+      Status: 'Reading',
+      CurrentPage: 0,
+      StartDate: localToday(),
+    });
+  }
+
+  async function handleToggleLoan() {
+    if (book?.Borrowed === 'Yes') {
+      await updateLocalBook(currentIsbn, { Borrowed: 'No' });
+      return;
+    }
+    setLoanModalOpen(true);
+  }
+
+  async function handleConfirmLoan() {
+    if (!borrowerInput.trim()) {
+      Alert.alert('Borrower required', 'Enter who borrowed this book.');
+      return;
+    }
+    await updateLocalBook(currentIsbn, {
+      Borrowed: 'Yes',
+      BorrowedBy: borrowerInput.trim(),
+      BorrowedOn: localToday(),
+    });
+    setLoanModalOpen(false);
+  }
+
+  async function handleDeleteNote(noteId: string) {
+    const remaining = (book?.Notes ?? []).filter((n) => n.id !== noteId);
+    await updateLocalBook(currentIsbn, { Notes: remaining });
+  }
+
+  function confirmDeleteBook() {
+    Alert.alert(
+      'Remove book',
+      `Remove “${book?.Title}” from your shelf?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            await removeLocalBook(currentIsbn);
+            await refresh();
+            router.back();
+          },
+        },
+      ]
+    );
+  }
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <View style={styles.root}>
+      {/* Sheet Top Bar */}
+      <View style={styles.topBar}>
+        <Pressable
+          onPress={() => router.back()}
+          style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}>
+          <SymbolView
+            name={{ ios: 'xmark', android: 'close', web: 'close' }}
+            tintColor={colors.ink}
+            size={18}
+          />
+        </Pressable>
+        <Text style={styles.topBarIsbn}>
+          {book.ISBN ? `ISBN ${book.ISBN}` : 'LOCAL ENTRY'}
+        </Text>
+        <Pressable
+          onPress={confirmDeleteBook}
+          style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}>
+          <SymbolView
+            name={{ ios: 'trash', android: 'delete', web: 'delete' }}
+            tintColor={colors.muted}
+            size={17}
+          />
+        </Pressable>
+      </View>
+      <Hairline />
+
       <ScrollView
-        style={styles.root}
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-        bounces>
-        <View style={[styles.hero, { height: coverHeight }]}>
-          {coverUri ? (
-            <Image
-              source={{ uri: coverUri }}
-              style={styles.heroImage}
-              resizeMode="cover"
-            />
-          ) : (
-            <View style={[styles.heroImage, styles.heroPlaceholder]}>
-              <Text style={styles.heroPlaceholderTitle} numberOfLines={4}>
-                {book.Title}
-              </Text>
-              {book.Author ? (
-                <Text style={styles.heroPlaceholderAuthor}>{book.Author}</Text>
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: 40 + insets.bottom },
+        ]}>
+        {/* Cover & Header Metadata */}
+        <View style={styles.heroRow}>
+          <BookCover
+            uri={book.coverUrl ?? book.Thumbnail}
+            title={book.Title}
+            author={book.Author}
+            width={112}
+            height={168}
+          />
+          <View style={styles.heroMeta}>
+            <Text style={styles.title}>{book.Title}</Text>
+            <Text style={styles.author}>{book.Author || 'Unknown Author'}</Text>
+            <View style={styles.metaBadges}>
+              {book.Genre ? <StatusPill label={book.Genre} /> : null}
+              {totalReads > 1 ? (
+                <StatusPill label={`${totalReads}x READ`} variant="ink" />
+              ) : null}
+              {book.Borrowed === 'Yes' ? (
+                <StatusPill label="LENT" variant="cobalt" />
               ) : null}
             </View>
+            {book.DateAdded ? (
+              <Text style={styles.monoMuted}>ADDED {book.DateAdded.slice(0, 10)}</Text>
+            ) : null}
+          </View>
+        </View>
+
+        {/* Progress Bar + Update Page */}
+        <View style={styles.progressCard}>
+          <View style={styles.progressHeader}>
+            <Text style={styles.sectionKicker}>READING PROGRESS</Text>
+            <Text style={styles.monoReadout}>
+              {total > 0 ? `p. ${current} / ${total} · ${pct}%` : `p. ${current}`}
+            </Text>
+          </View>
+          <ProgressBar progress={ratio} height={4} />
+          <View style={styles.progressActions}>
+            <Pressable
+              onPress={() => setPageModalOpen(true)}
+              style={({ pressed }) => [styles.cobaltBtn, pressed && styles.pressed]}>
+              <Text style={styles.cobaltBtnText}>Update Page</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => void handleLogReread()}
+              style={({ pressed }) => [styles.outlineBtn, pressed && styles.pressed]}>
+              <Text style={styles.outlineBtnText}>
+                {book.RereadCount ? `Reread (${book.RereadCount + 1}x)` : '+ Log Reread'}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Status & Format */}
+        <View style={styles.section}>
+          <Text style={styles.sectionKicker}>SHELF STATUS</Text>
+          <View style={styles.pillsRow}>
+            {STATUS_OPTIONS.map((opt) => (
+              <StatusPill
+                key={opt.value}
+                label={opt.label}
+                variant={book.Status === opt.value ? 'active' : 'outline'}
+                onPress={() => void handleStatusChange(opt.value)}
+              />
+            ))}
+          </View>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionKicker}>FORMAT</Text>
+          <View style={styles.pillsRow}>
+            {FORMAT_OPTIONS.map((fmt) => (
+              <StatusPill
+                key={fmt}
+                label={fmt}
+                variant={book.Format === fmt ? 'cobalt' : 'outline'}
+                onPress={() => void handleFormatChange(fmt)}
+              />
+            ))}
+          </View>
+        </View>
+
+        {/* Collapsible DESCRIPTION */}
+        {desc ? (
+          <View style={styles.section}>
+            <Hairline style={styles.divider} />
+            <Text style={styles.sectionKicker}>DESCRIPTION</Text>
+            <Text style={styles.descriptionText}>
+              {descTruncated ? `${desc.slice(0, DESCRIPTION_PREVIEW)}…` : desc}
+            </Text>
+            {desc.length > DESCRIPTION_PREVIEW ? (
+              <Pressable onPress={() => setDescExpanded((e) => !e)}>
+                <Text style={styles.cobaltLink}>
+                  {descExpanded ? 'Show less' : 'Read more'}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+
+        {/* Loan Toggle / Borrower Info */}
+        <View style={styles.section}>
+          <Hairline style={styles.divider} />
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionKicker}>LOAN STATUS</Text>
+            <Pressable
+              onPress={() => void handleToggleLoan()}
+              style={({ pressed }) => [styles.smallBtn, pressed && styles.pressed]}>
+              <Text style={styles.smallBtnText}>
+                {book.Borrowed === 'Yes' ? 'Mark Returned' : 'Lend Out'}
+              </Text>
+            </Pressable>
+          </View>
+          {book.Borrowed === 'Yes' ? (
+            <View style={styles.loanBanner}>
+              <Text style={styles.loanBorrower}>
+                Lent to {book.BorrowedBy || 'Unknown'}
+              </Text>
+              {book.BorrowedOn ? (
+                <Text style={styles.monoMuted}>SINCE {book.BorrowedOn.slice(0, 10)}</Text>
+              ) : null}
+            </View>
+          ) : (
+            <Text style={styles.mutedBody}>On your shelf — not currently lent out.</Text>
           )}
         </View>
 
-        <View style={styles.body}>
-          <View style={styles.segmentTrack}>
-            {SHELF_SEGMENTS.map((segment) => {
-              const active = activeShelfStatus === segment.status;
-              return (
-                <Pressable
-                  key={segment.status}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  disabled={saving}
-                  onPress={() => void handleStatusChange(segment.status)}
-                  style={[
-                    styles.segmentItem,
-                    active && styles.segmentItemActive,
-                  ]}>
-                  <SymbolView
-                    name={{
-                      ios: segment.ios,
-                      android: segment.android,
-                      web: segment.android,
-                    }}
-                    tintColor={active ? ON_ACCENT : MUTED}
-                    size={14}
-                  />
-                  <Text
-                    style={[
-                      styles.segmentLabel,
-                      active && styles.segmentLabelActive,
-                    ]}>
-                    {segment.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          {status === 'To-Buy' ? (
-            <Text style={styles.wishlistNote}>
-              Currently on Wishlist — pick a shelf above when you buy it, or use
-              Move to shelf below.
+        {/* Chronological Page-Anchored NOTES & QUOTES */}
+        <View style={styles.section}>
+          <Hairline style={styles.divider} />
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionKicker}>
+              NOTES & QUOTES ({sortedNotes.length})
             </Text>
-          ) : null}
-
-          <View style={styles.titleBlock}>
-            <Text style={styles.bookTitle}>{book.Title}</Text>
-            {book.Author ? (
-              <Text style={styles.bookAuthor}>{book.Author}</Text>
-            ) : null}
+            <Pressable
+              onPress={() =>
+                router.push(`/add-note?isbn=${encodeURIComponent(currentIsbn)}`)
+              }
+              style={({ pressed }) => [styles.cobaltSmallBtn, pressed && styles.pressed]}>
+              <Text style={styles.cobaltSmallBtnText}>+ Add Note</Text>
+            </Pressable>
           </View>
 
-          <View style={styles.descriptionBlock}>
-            <Text style={styles.descriptionHeading}>Description</Text>
-            {descriptionText ? (
-              <>
-                <Text style={styles.descriptionBody}>{visibleDescription}</Text>
-                {descriptionNeedsMore ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => setDescriptionExpanded((v) => !v)}
-                    hitSlop={8}>
-                    <Text style={styles.readMore}>
-                      {descriptionExpanded ? 'SHOW LESS' : 'READ MORE'}
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </>
-            ) : (
-              <Text style={styles.descriptionBody}>
-                No description yet. Tap Edit details to add one.
+          {sortedNotes.length === 0 ? (
+            <View style={styles.emptyNotes}>
+              <Text style={styles.mutedBody}>
+                No notes or quotes yet. Anchor your first thought to a page number.
               </Text>
-            )}
-          </View>
-
-          {book.Status === 'To-Buy' ? (
-            <View style={styles.boughtCard}>
-              <View style={styles.boughtHeader}>
-                <Text style={styles.boughtTitle}>Bought this book?</Text>
-                <Pressable onPress={() => setBoughtOpen((v) => !v)}>
-                  <Text style={styles.linkText}>
-                    {boughtOpen ? 'Cancel' : 'Move to shelf'}
-                  </Text>
-                </Pressable>
-              </View>
-              <Text style={styles.boughtHint}>
-                Scan or enter the physical edition’s ISBN to override the
-                auto-picked one while keeping your genre & synopsis.
-              </Text>
-
-              {boughtOpen ? (
-                <View style={styles.boughtBody}>
-                  {scanningBought ? (
-                    <IsbnBarcodeScanner
-                      onScan={(raw) => {
-                        setBoughtIsbn(raw);
-                        setScanningBought(false);
-                      }}
-                      onClose={() => setScanningBought(false)}
-                      closeLabel="Hide scanner"
-                    />
-                  ) : null}
-
-                  <Text style={styles.label}>Physical ISBN</Text>
-                  <TextInput
-                    value={boughtIsbn}
-                    onChangeText={setBoughtIsbn}
-                    placeholder="978… or 10-digit ISBN"
-                    placeholderTextColor={MUTED}
-                    autoCapitalize="characters"
-                    autoCorrect={false}
-                    style={styles.input}
-                  />
-
-                  {canScan ? (
-                    <Pressable
-                      onPress={() => setScanningBought((v) => !v)}
-                      style={[styles.button, styles.buttonSecondary]}>
-                      <Text style={styles.buttonSecondaryText}>
-                        {scanningBought ? 'Hide scanner' : 'Scan physical ISBN'}
-                      </Text>
+            </View>
+          ) : (
+            <View style={styles.notesList}>
+              {sortedNotes.map((note) => (
+                <View key={note.id} style={styles.noteCard}>
+                  <View style={styles.noteTopRow}>
+                    <View style={styles.noteBadges}>
+                      <StatusPill
+                        label={note.type === 'quote' ? 'QUOTE' : 'NOTE'}
+                        variant={note.type === 'quote' ? 'ink' : 'default'}
+                      />
+                      {note.page !== undefined ? (
+                        <Text style={styles.monoReadout}>p. {note.page}</Text>
+                      ) : null}
+                    </View>
+                    <Pressable onPress={() => void handleDeleteNote(note.id)}>
+                      <Text style={styles.monoMuted}>DELETE</Text>
                     </Pressable>
-                  ) : null}
-
-                  <Text style={styles.label}>Shelf status</Text>
-                  <View style={styles.statusRow}>
-                    {SHELF_TARGETS.map((target) => {
-                      const active = boughtStatus === target;
-                      return (
-                        <Pressable
-                          key={target}
-                          onPress={() => setBoughtStatus(target)}
-                          style={[
-                            styles.statusChip,
-                            active && styles.statusChipActive,
-                          ]}>
-                          <Text
-                            style={[
-                              styles.statusChipText,
-                              active && styles.statusChipTextActive,
-                            ]}>
-                            {STATUS_META[target].label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
                   </View>
-
-                  <Pressable
-                    onPress={() => void handleMarkBought()}
-                    disabled={saving}
-                    style={({ pressed }) => [
-                      styles.button,
-                      styles.buttonPrimary,
-                      (pressed || saving) && styles.buttonPressed,
-                    ]}>
-                    {saving ? (
-                      <ActivityIndicator color={ON_ACCENT} />
-                    ) : (
-                      <Text style={styles.buttonPrimaryText}>
-                        Confirm purchase & move to shelf
-                      </Text>
-                    )}
-                  </Pressable>
+                  <Text
+                    style={
+                      note.type === 'quote' ? styles.quoteBody : styles.noteBody
+                    }>
+                    {note.type === 'quote' ? `“${note.content}”` : note.content}
+                  </Text>
+                  <Text style={styles.monoMuted}>{note.createdAt.slice(0, 10)}</Text>
                 </View>
-              ) : null}
+              ))}
             </View>
-          ) : null}
-
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setEditing((v) => !v)}
-            style={({ pressed }) => [
-              styles.editToggle,
-              pressed && styles.buttonPressed,
-            ]}>
-            <Text style={styles.editToggleText}>
-              {editing ? 'Hide details' : 'Edit details'}
-            </Text>
-          </Pressable>
-
-          {editing ? (
-            <View style={styles.editBlock}>
-              <Text style={styles.label}>ISBN</Text>
-              <TextInput
-                value={isbnInput}
-                onChangeText={setIsbnInput}
-                style={styles.input}
-                autoCapitalize="characters"
-                autoCorrect={false}
-                placeholderTextColor={MUTED}
-              />
-
-              <Text style={styles.label}>Title</Text>
-              <TextInput
-                value={title}
-                onChangeText={setTitle}
-                style={styles.input}
-                placeholderTextColor={MUTED}
-              />
-
-              <Text style={styles.label}>Author</Text>
-              <TextInput
-                value={author}
-                onChangeText={setAuthor}
-                style={styles.input}
-                placeholderTextColor={MUTED}
-              />
-
-              <Text style={styles.label}>Genre</Text>
-              <GenrePicker value={genre} onChange={setGenre} />
-
-              <Text style={styles.label}>Synopsis / Description</Text>
-              <TextInput
-                value={description}
-                onChangeText={setDescription}
-                placeholder="Add synopsis or notes…"
-                placeholderTextColor={MUTED}
-                multiline
-                numberOfLines={4}
-                textAlignVertical="top"
-                style={[styles.input, styles.textArea]}
-              />
-
-              <Text style={styles.label}>Status</Text>
-              <View style={styles.statusRow}>
-                {STATUS_CHOICES.map((value) => {
-                  const active = status === value;
-                  return (
-                    <Pressable
-                      key={value}
-                      onPress={() => setStatus(value)}
-                      style={[
-                        styles.statusChip,
-                        active && styles.statusChipActive,
-                      ]}>
-                      <Text
-                        style={[
-                          styles.statusChipText,
-                          active && styles.statusChipTextActive,
-                        ]}>
-                        {STATUS_META[value].label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              <Text style={styles.label}>Borrowed</Text>
-              <View style={styles.statusRow}>
-                {(['No', 'Yes'] as const).map((value) => {
-                  const active = borrowed === value;
-                  return (
-                    <Pressable
-                      key={value}
-                      onPress={() => setBorrowed(value)}
-                      style={[
-                        styles.statusChip,
-                        active && styles.statusChipActive,
-                      ]}>
-                      <Text
-                        style={[
-                          styles.statusChipText,
-                          active && styles.statusChipTextActive,
-                        ]}>
-                        {value}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              {borrowed === 'Yes' ? (
-                <>
-                  <Text style={styles.label}>Borrowed by</Text>
-                  <TextInput
-                    value={borrowedBy}
-                    onChangeText={setBorrowedBy}
-                    style={styles.input}
-                    placeholder="Name"
-                    placeholderTextColor={MUTED}
-                  />
-                </>
-              ) : null}
-
-              <Pressable
-                onPress={() => void handleSave()}
-                disabled={saving}
-                style={({ pressed }) => [
-                  styles.button,
-                  styles.buttonPrimary,
-                  (pressed || saving) && styles.buttonPressed,
-                ]}>
-                {saving ? (
-                  <ActivityIndicator color={ON_ACCENT} />
-                ) : (
-                  <Text style={styles.buttonPrimaryText}>Save</Text>
-                )}
-              </Pressable>
-
-              <Pressable
-                onPress={confirmDelete}
-                disabled={saving}
-                style={({ pressed }) => [
-                  styles.button,
-                  styles.buttonDanger,
-                  pressed && styles.buttonPressed,
-                ]}>
-                <Text style={styles.buttonDangerText}>Delete</Text>
-              </Pressable>
-            </View>
-          ) : null}
+          )}
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+
+      {/* Update Page Modal */}
+      <Modal
+        visible={pageModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPageModalOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionKicker}>UPDATE PAGE</Text>
+            <View style={styles.modalInputs}>
+              <View style={styles.modalField}>
+                <Text style={styles.fieldLabel}>CURRENT PAGE</Text>
+                <TextInput
+                  value={pageInput}
+                  onChangeText={setPageInput}
+                  keyboardType="number-pad"
+                  style={styles.monoInput}
+                  autoFocus
+                />
+              </View>
+              <View style={styles.modalField}>
+                <Text style={styles.fieldLabel}>TOTAL PAGES</Text>
+                <TextInput
+                  value={totalInput}
+                  onChangeText={setTotalInput}
+                  keyboardType="number-pad"
+                  style={styles.monoInput}
+                  placeholder="Optional"
+                  placeholderTextColor={colors.subtle}
+                />
+              </View>
+            </View>
+            <View style={styles.modalActions}>
+              <Pressable
+                onPress={() => setPageModalOpen(false)}
+                style={styles.outlineBtn}>
+                <Text style={styles.outlineBtnText}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                disabled={saving}
+                onPress={() => void handleSavePage()}
+                style={styles.inkBtn}>
+                <Text style={styles.inkBtnText}>{saving ? 'Saving…' : 'Save'}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Lend Out Modal */}
+      <Modal
+        visible={loanModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setLoanModalOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionKicker}>LEND BOOK</Text>
+            <Text style={styles.fieldLabel}>BORROWER NAME</Text>
+            <TextInput
+              value={borrowerInput}
+              onChangeText={setBorrowerInput}
+              placeholder="Who has this book?"
+              placeholderTextColor={colors.subtle}
+              style={styles.textInput}
+              autoFocus
+            />
+            <View style={styles.modalActions}>
+              <Pressable
+                onPress={() => setLoanModalOpen(false)}
+                style={styles.outlineBtn}>
+                <Text style={styles.outlineBtnText}>Cancel</Text>
+              </Pressable>
+              <Pressable onPress={() => void handleConfirmLoan()} style={styles.inkBtn}>
+                <Text style={styles.inkBtnText}>Confirm Loan</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
   root: {
     flex: 1,
-    backgroundColor: PAPER,
+    backgroundColor: colors.background,
+  },
+  center: {
+    flex: 1,
+    backgroundColor: colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 14,
+  },
+  missingTitle: {
+    fontFamily: fonts.serifSemiBold,
+    fontSize: 20,
+    color: colors.ink,
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.md,
+    paddingVertical: 12,
+  },
+  closeBtn: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topBarIsbn: {
+    fontFamily: fonts.monoRegular,
+    fontSize: 11,
+    color: colors.muted,
+    letterSpacing: 0.6,
+  },
+  scroll: {
+    flex: 1,
   },
   content: {
-    paddingBottom: 40,
+    padding: spacing.md,
+    gap: 20,
   },
-  centered: {
-    flex: 1,
-    backgroundColor: PAPER,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-    gap: 12,
-  },
-  hero: {
-    width: '100%',
-    backgroundColor: CARD,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-    overflow: 'hidden',
-  },
-  heroImage: {
-    width: '100%',
-    height: '100%',
-  },
-  heroPlaceholder: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 28,
-    gap: 8,
-  },
-  heroPlaceholderTitle: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: INK,
-    textAlign: 'center',
-  },
-  heroPlaceholderAuthor: {
-    fontSize: 16,
-    color: MUTED,
-    textAlign: 'center',
-  },
-  body: {
-    paddingHorizontal: 20,
-    paddingTop: 18,
+  heroRow: {
+    flexDirection: 'row',
     gap: 16,
   },
-  segmentTrack: {
-    flexDirection: 'row',
-    backgroundColor: CARD,
-    borderRadius: 16,
-    padding: 4,
-    gap: 4,
-  },
-  segmentItem: {
+  heroMeta: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
     gap: 6,
-    paddingVertical: 12,
-    borderRadius: 12,
-  },
-  segmentItemActive: {
-    backgroundColor: ACCENT,
-  },
-  segmentLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: MUTED,
-    letterSpacing: 0.2,
-  },
-  segmentLabelActive: {
-    color: ON_ACCENT,
-  },
-  wishlistNote: {
-    fontSize: 13,
-    color: MUTED,
-    lineHeight: 18,
-    backgroundColor: ACCENT_SOFT,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  titleBlock: {
-    gap: 4,
-  },
-  bookTitle: {
-    fontSize: 26,
-    fontWeight: '700',
-    color: INK,
-    letterSpacing: -0.4,
-  },
-  bookAuthor: {
-    fontSize: 16,
-    color: MUTED,
-  },
-  descriptionBlock: {
-    gap: 8,
-  },
-  descriptionHeading: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: INK,
-  },
-  descriptionBody: {
-    fontSize: 15,
-    lineHeight: 22,
-    color: MUTED,
-  },
-  readMore: {
-    marginTop: 4,
-    fontSize: 13,
-    fontWeight: '700',
-    color: ACCENT,
-    letterSpacing: 0.8,
   },
   title: {
+    fontFamily: fonts.serifBold,
     fontSize: 22,
-    fontWeight: '700',
-    color: INK,
+    lineHeight: 28,
+    color: colors.ink,
   },
-  muted: {
-    fontSize: 15,
-    color: MUTED,
-    textAlign: 'center',
+  author: {
+    fontFamily: fonts.sansRegular,
+    fontSize: 14,
+    color: colors.muted,
   },
-  boughtCard: {
-    backgroundColor: CARD,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 14,
+  metaBadges: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 6,
+    marginTop: 4,
   },
-  boughtHeader: {
+  progressCard: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    padding: 14,
+    gap: 10,
+  },
+  progressHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  boughtTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: INK,
-  },
-  boughtHint: {
-    fontSize: 13,
-    color: MUTED,
-    lineHeight: 18,
-  },
-  boughtBody: {
-    marginTop: 6,
-    gap: 6,
-  },
-  linkText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: ACCENT,
-  },
-  editToggle: {
-    alignSelf: 'flex-start',
-    paddingVertical: 6,
-  },
-  editToggleText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: ACCENT,
-  },
-  editBlock: {
-    gap: 8,
-    paddingBottom: 12,
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: MUTED,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginTop: 8,
-  },
-  input: {
-    backgroundColor: CARD,
-    borderWidth: 1,
-    borderColor: BORDER,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
-    color: INK,
-  },
-  textArea: {
-    minHeight: 96,
-  },
-  statusRow: {
+  progressActions: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: 8,
     marginTop: 4,
   },
-  statusChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: PAPER,
-  },
-  statusChipActive: {
-    backgroundColor: ACCENT,
-    borderColor: ACCENT,
-  },
-  statusChipText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: INK,
-  },
-  statusChipTextActive: {
-    color: ON_ACCENT,
-  },
-  button: {
-    borderRadius: 10,
-    paddingVertical: 14,
+  cobaltBtn: {
+    flex: 1,
+    backgroundColor: colors.cobalt,
+    paddingVertical: 10,
     alignItems: 'center',
-    marginTop: 12,
   },
-  buttonPrimary: {
-    backgroundColor: ACCENT,
+  cobaltBtnText: {
+    fontFamily: fonts.sansSemiBold,
+    fontSize: 13,
+    color: colors.onCobalt,
   },
-  buttonSecondary: {
-    backgroundColor: CARD,
+  outlineBtn: {
+    flex: 1,
     borderWidth: 1,
-    borderColor: BORDER,
-    paddingHorizontal: 24,
-    borderRadius: 10,
-    paddingVertical: 12,
-    marginTop: 8,
+    borderColor: colors.hairline,
+    backgroundColor: colors.background,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    alignItems: 'center',
   },
-  buttonPrimaryText: {
-    color: ON_ACCENT,
-    fontSize: 16,
-    fontWeight: '600',
+  outlineBtnText: {
+    fontFamily: fonts.sansMedium,
+    fontSize: 13,
+    color: colors.ink,
   },
-  buttonSecondaryText: {
-    color: INK,
-    fontSize: 16,
-    fontWeight: '600',
+  inkBtn: {
+    flex: 1,
+    backgroundColor: colors.ink,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    alignItems: 'center',
   },
-  buttonDanger: {
-    backgroundColor: 'transparent',
+  inkBtnText: {
+    fontFamily: fonts.sansSemiBold,
+    fontSize: 13,
+    color: colors.onInk,
+  },
+  section: {
+    gap: 10,
+  },
+  divider: {
+    marginBottom: 6,
+  },
+  sectionKicker: {
+    fontFamily: fonts.monoMedium,
+    fontSize: 11,
+    letterSpacing: 1,
+    color: colors.muted,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  pillsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  descriptionText: {
+    fontFamily: fonts.sansRegular,
+    fontSize: 14,
+    lineHeight: 22,
+    color: colors.ink,
+  },
+  cobaltLink: {
+    fontFamily: fonts.monoSemiBold,
+    fontSize: 12,
+    color: colors.cobalt,
+  },
+  smallBtn: {
     borderWidth: 1,
-    borderColor: '#C45C4A',
+    borderColor: colors.ink,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
-  buttonDangerText: {
-    color: '#C45C4A',
+  smallBtnText: {
+    fontFamily: fonts.monoMedium,
+    fontSize: 11,
+    color: colors.ink,
+  },
+  cobaltSmallBtn: {
+    backgroundColor: colors.cobalt,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  cobaltSmallBtnText: {
+    fontFamily: fonts.monoSemiBold,
+    fontSize: 11,
+    color: colors.onCobalt,
+  },
+  loanBanner: {
+    backgroundColor: colors.surface,
+    borderLeftWidth: 2,
+    borderLeftColor: colors.cobalt,
+    padding: 12,
+    gap: 4,
+  },
+  loanBorrower: {
+    fontFamily: fonts.sansSemiBold,
+    fontSize: 14,
+    color: colors.ink,
+  },
+  mutedBody: {
+    fontFamily: fonts.sansRegular,
+    fontSize: 13,
+    color: colors.muted,
+  },
+  emptyNotes: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    padding: 14,
+  },
+  notesList: {
+    gap: 10,
+  },
+  noteCard: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    padding: 12,
+    gap: 8,
+  },
+  noteTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  noteBadges: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  noteBody: {
+    fontFamily: fonts.sansRegular,
+    fontSize: 14,
+    lineHeight: 21,
+    color: colors.ink,
+  },
+  quoteBody: {
+    fontFamily: fonts.serifRegular,
     fontSize: 16,
-    fontWeight: '600',
+    lineHeight: 23,
+    color: colors.ink,
   },
-  buttonPressed: {
-    opacity: 0.85,
+  monoReadout: {
+    fontFamily: fonts.monoMedium,
+    fontSize: 12,
+    color: colors.ink,
+  },
+  monoMuted: {
+    fontFamily: fonts.monoRegular,
+    fontSize: 11,
+    color: colors.muted,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    padding: spacing.lg,
+  },
+  modalCard: {
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.ink,
+    padding: spacing.lg,
+    gap: 12,
+  },
+  modalInputs: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  modalField: {
+    flex: 1,
+    gap: 6,
+  },
+  fieldLabel: {
+    fontFamily: fonts.monoMedium,
+    fontSize: 10,
+    letterSpacing: 0.8,
+    color: colors.muted,
+  },
+  monoInput: {
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontFamily: fonts.monoMedium,
+    fontSize: 15,
+    color: colors.ink,
+  },
+  textInput: {
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontFamily: fonts.sansRegular,
+    fontSize: 15,
+    color: colors.ink,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 4,
+  },
+  pressed: {
+    opacity: 0.72,
   },
 });

@@ -1,20 +1,26 @@
 export const PAPER = '#FFFFFF';
-export const INK = '#1A1A1A';
-export const MUTED = '#8A8A8A';
-export const CARD = '#F7F7F7';
-export const BORDER = '#EAEAEA';
-/** Hot pink accent — interactive icons, active chips, CTAs. */
-export const ACCENT = '#FF3B7A';
-export const ACCENT_SOFT = '#FFE4EE';
+export const SURFACE = '#F6F6F6';
+export const INK = '#000000';
+export const MUTED = '#6E6E6E';
+export const SUBTLE = '#999999';
+export const CARD = SURFACE;
+export const BORDER = '#E5E5E5';
+export const HAIRLINE = BORDER;
+
+/** Electric Cobalt — strictly for progress bars, active tab indicators, and primary links/actions. */
+export const COBALT = '#0166ED';
+export const ACCENT = COBALT;
+export const ACCENT_SOFT = '#E8F1FE';
 export const ON_ACCENT = '#FFFFFF';
 
-/** Soft status chips — light fills with readable foreground. */
-export type StatusColorTokens = { background: string; foreground: string };
+/** Editorial status tokens — crisp, high-contrast, hairline-compatible. */
+export type StatusColorTokens = { background: string; foreground: string; border?: string };
 
 export const STATUS_COLORS = {
-  TBR: { background: '#F0F1F3', foreground: '#4A5560' },
-  Reading: { background: ACCENT_SOFT, foreground: '#B3124A' },
-  Done: { background: '#E8F5EE', foreground: '#2F6B4F' },
-  'To-Buy': { background: '#FFF1E8', foreground: '#9A4E28' },
-  Borrowed: { background: '#F3EEE8', foreground: '#6B5344' },
+  TBR: { background: '#F6F6F6', foreground: '#000000', border: '#E5E5E5' },
+  Reading: { background: '#E8F1FE', foreground: '#0166ED', border: '#C7DDFC' },
+  Done: { background: '#000000', foreground: '#FFFFFF', border: '#000000' },
+  DNF: { background: '#F6F6F6', foreground: '#6E6E6E', border: '#E5E5E5' },
+  'To-Buy': { background: '#FFFFFF', foreground: '#000000', border: '#E5E5E5' },
+  Borrowed: { background: '#0166ED', foreground: '#FFFFFF', border: '#0166ED' },
 } as const satisfies Record<string, StatusColorTokens>;

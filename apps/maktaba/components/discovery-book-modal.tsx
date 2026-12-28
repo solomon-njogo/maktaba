@@ -88,6 +88,8 @@ function saveCtaLabel(status: BookStatus): string {
       return 'Start Reading';
     case 'Done':
       return 'Mark as Done';
+    case 'DNF':
+      return 'Mark as DNF';
   }
 }
 

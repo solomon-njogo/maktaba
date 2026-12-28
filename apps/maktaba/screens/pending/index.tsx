@@ -48,6 +48,13 @@ const FIELD_LABEL: Record<keyof BookCreatePayload, string> = {
   BorrowedBy: 'Borrowed by',
   BorrowedOn: 'Borrowed on',
   BorrowedUntil: 'Borrowed until',
+  TotalPages: 'Total pages',
+  CurrentPage: 'Current page',
+  Format: 'Format',
+  Notes: 'Notes',
+  RereadCount: 'Rereads',
+  RereadDates: 'Reread dates',
+  LoanHistory: 'Loan history',
 };
 
 function formatTimestamp(ms: number) {

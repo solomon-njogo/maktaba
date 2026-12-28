@@ -1,11 +1,3 @@
-import LibraryScreen from '@/screens/library';
+import LentOutScreen from '@/screens/lent';
 
-export default function BorrowedRoute() {
-  return (
-    <LibraryScreen
-      title="Borrowed"
-      description="Books that are out on loan."
-      filters={{ borrowed: 'Yes' }}
-    />
-  );
-}
+export default LentOutScreen;

@@ -1,33 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SymbolView } from 'expo-symbols';
-import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { DiscoverySelectableBook } from '@/components/discovery-book-modal';
 import { useLibrary } from '@/components/library-provider';
-import { BookRow } from '@/components/ui/book-row';
-import { CoverStack } from '@/components/ui/cover-stack';
-import { ScreenHeader } from '@/components/ui/screen-header';
-import { Section } from '@/components/ui/section';
-import {
-  ACCENT,
-  BORDER,
-  CARD,
-  INK,
-  MUTED,
-  ON_ACCENT,
-  PAPER,
-} from '@/constants/MaktabaPalette';
-import { ApiError, fetchDiscovery, searchCatalog } from '@/lib/api/books';
+import { BookCover } from '@/components/ui/book-cover';
+import { Hairline } from '@/components/ui/hairline';
+import { StatusPill } from '@/components/ui/status-pill';
+import { colors, fonts, spacing } from '@/constants/theme';
+import { fetchDiscovery, searchCatalog } from '@/lib/api/books';
 import {
   buildExclusionIndex,
   buildRetrievalPlan,
@@ -37,39 +28,20 @@ import {
   toTasteSummary,
   type DiscoveryCandidateInput,
 } from '@/lib/discovery-engine';
+import { candidateIsbn, candidateKey } from '@/lib/discovery-selection';
 import {
-  candidateIsbn,
-  candidateKey,
-  setDiscoverySelection,
-} from '@/lib/discovery-selection';
-import { CURATED_GENRES } from '@/lib/genres';
-import { coverSources, groupBooksByGenre } from '@/lib/shelf';
+  addDismissedDiscoveryKey,
+  getCachedDiscovery,
+  getDismissedDiscoveryKeys,
+  setCachedDiscovery,
+} from '@/lib/offline/app-meta';
+import { createLocalBook } from '@/lib/offline/books-repository';
 import type {
   CatalogSearchCandidate,
   DiscoveryLibrarySeed,
   DiscoveryRecommendation,
   DiscoveryResponse,
-  DiscoveryTasteSummary,
 } from '@/types/books';
-
-function formatTasteContext(profile: DiscoveryTasteSummary | null): string | null {
-  if (!profile || profile.mode !== 'personalized') return null;
-  const genreNames = profile.topGenres.slice(0, 3).map((g) => g.genre);
-  if (genreNames.length === 1) {
-    return `Based on your ${genreNames[0]} books and popular reads`;
-  }
-  if (genreNames.length === 2) {
-    return `Based on your ${genreNames[0]} & ${genreNames[1]} books`;
-  }
-  if (genreNames.length >= 3) {
-    return `Based on ${genreNames[0]}, ${genreNames[1]} & ${genreNames[2]}`;
-  }
-  const authorNames = profile.topAuthors.slice(0, 2).map((a) => a.author);
-  if (authorNames.length > 0) {
-    return `Based on ${authorNames.join(' & ')} on your shelf`;
-  }
-  return 'Tailored to your library';
-}
 
 async function runClientFallbackDiscovery(
   seeds: DiscoveryLibrarySeed[],
@@ -100,13 +72,6 @@ async function runClientFallbackDiscovery(
       tag: { seedAdjacentGenre: plan.adjacentGenre.genre },
     });
   }
-  for (const pop of plan.popularGenres.slice(0, 1)) {
-    tasks.push({
-      query: pop.catalogQuery,
-      limit: 10,
-      tag: { inPopularPool: true, seedGenre: pop.genre },
-    });
-  }
 
   const settled = await Promise.allSettled(
     tasks.map(async (task) => {
@@ -126,7 +91,7 @@ async function runClientFallbackDiscovery(
   }
 
   const ranked = rankDiscoveryCandidates(inputs, profile, exclusionIndex, {
-    limit: 10,
+    limit: 16,
     popularLimit: 8,
     refreshSeed,
   });
@@ -134,612 +99,623 @@ async function runClientFallbackDiscovery(
   return {
     recommendations: ranked.recommendations,
     popular: ranked.popular,
-    suggestedGenres: profile.suggestedGenres,
+    suggestedGenres: [],
     profile: toTasteSummary(profile),
-    providersUsed: [...providers],
+    providersUsed: Array.from(providers),
     generatedAt: new Date().toISOString(),
   };
 }
 
 export default function DiscoveryScreen() {
   const insets = useSafeAreaInsets();
-  const router = useRouter();
-  const { books, ready } = useLibrary();
-  const [searchOpen, setSearchOpen] = useState(true);
-  const [query, setQuery] = useState('');
-  const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [searchResults, setSearchResults] = useState<CatalogSearchCandidate[]>(
-    []
-  );
-  const [popular, setPopular] = useState<DiscoveryRecommendation[]>([]);
-  const [recommendations, setRecommendations] = useState<
-    DiscoveryRecommendation[]
-  >([]);
-  const [suggestedGenres, setSuggestedGenres] = useState<string[]>(
-    CURATED_GENRES.slice(0, 8)
-  );
-  const [tasteProfile, setTasteProfile] =
-    useState<DiscoveryTasteSummary | null>(null);
-  const [refreshSeed, setRefreshSeed] = useState(0);
-  const [loadingBrowse, setLoadingBrowse] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const browseAbortRef = useRef<AbortController | null>(null);
-  const searchAbortRef = useRef<AbortController | null>(null);
+  const { books, refresh } = useLibrary();
 
-  const activeBooks = useMemo(
-    () => books.filter((book) => !book.deleted),
+  const [prompt, setPrompt] = useState('');
+  const [searchResults, setSearchResults] = useState<CatalogSearchCandidate[] | null>(null);
+  const [searching, setSearching] = useState(false);
+
+  const [data, setData] = useState<DiscoveryResponse | null>(null);
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [addingKey, setAddingKey] = useState<string | null>(null);
+  const [refreshSeed, setRefreshSeed] = useState(0);
+  const [offlineNote, setOfflineNote] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const seeds = useMemo<DiscoveryLibrarySeed[]>(
+    () =>
+      books
+        .filter((b) => !b.deleted)
+        .map((b) => ({
+          isbn: b.ISBN,
+          title: b.Title,
+          author: b.Author,
+          genre: b.Genre,
+          status: b.Status,
+          startDate: b.StartDate,
+          endDate: b.EndDate,
+          dateAdded: b.DateAdded,
+        })),
     [books]
   );
 
-  const librarySeeds = useMemo<DiscoveryLibrarySeed[]>(
-    () =>
-      activeBooks.map((book) => ({
-        isbn: book.ISBN,
-        title: book.Title,
-        author: book.Author,
-        genre: book.Genre,
-        status: book.Status,
-        startDate: book.StartDate,
-        endDate: book.EndDate,
-        dateAdded: book.DateAdded,
-      })),
-    [activeBooks]
-  );
+  const exclusionIndex = useMemo(() => buildExclusionIndex(seeds), [seeds]);
 
-  const librarySeedsRef = useRef(librarySeeds);
-  librarySeedsRef.current = librarySeeds;
-
-  const localTasteProfile = useMemo(
-    () => buildTasteProfile(librarySeeds),
-    [librarySeeds]
-  );
-
-  const exclusionIndex = useMemo(
-    () => buildExclusionIndex(librarySeeds),
-    [librarySeeds]
-  );
-
-  // Re-fetch discovery automatically when top library taste signals change,
-  // not on every single inline Wishlist save.
-  const tasteKey = useMemo(() => {
-    const topGenres = localTasteProfile.genres
-      .slice(0, 3)
-      .map((g) => g.genre)
-      .join(',');
-    const topAuthors = localTasteProfile.authors
-      .slice(0, 3)
-      .map((a) => a.normalizedKey)
-      .join(',');
-    return `${localTasteProfile.mode}|${topGenres}|${topAuthors}`;
-  }, [localTasteProfile]);
-
-  const localByGenre = useMemo(() => {
-    const map = new Map<
-      string,
-      { covers: ReturnType<typeof coverSources>; count: number }
-    >();
-    for (const group of groupBooksByGenre(activeBooks)) {
-      map.set(group.name, {
-        covers: coverSources(group.books),
-        count: group.books.length,
-      });
+  const radarAuthors = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const b of books) {
+      if (b.deleted || !b.Author?.trim()) continue;
+      const name = b.Author.trim();
+      counts.set(name, (counts.get(name) ?? 0) + 1);
     }
-    return map;
-  }, [activeBooks]);
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8)
+      .map(([name, count]) => ({ name, count }));
+  }, [books]);
 
-  const adjacentSourceByGenre = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const adj of localTasteProfile.adjacentGenres) {
-      map.set(adj.genre, adj.sourceGenre);
-    }
-    return map;
-  }, [localTasteProfile]);
-
-  // Immediately hide any recommendation/popular book once added to library or wishlist.
-  const visibleRecommendations = useMemo(
-    () =>
-      recommendations.filter(
-        (candidate) => !isBookInLibrary(candidate, exclusionIndex)
-      ),
-    [recommendations, exclusionIndex]
-  );
-
-  const visiblePopular = useMemo(
-    () =>
-      popular.filter(
-        (candidate) => !isBookInLibrary(candidate, exclusionIndex)
-      ),
-    [popular, exclusionIndex]
-  );
-
-  const visibleSearchResults = useMemo(
-    () =>
-      searchResults.filter(
-        (candidate) => !isBookInLibrary(candidate, exclusionIndex)
-      ),
-    [searchResults, exclusionIndex]
-  );
-
-  const loadBrowse = useCallback(
-    async (seedOverride?: number) => {
-      browseAbortRef.current?.abort();
+  const loadDiscovery = useCallback(
+    async (seedValue: number, isRefresh = false) => {
+      abortRef.current?.abort();
       const controller = new AbortController();
-      browseAbortRef.current = controller;
+      abortRef.current = controller;
 
-      const effectiveSeed = seedOverride ?? refreshSeed;
-      const seeds = librarySeedsRef.current;
+      if (isRefresh) setRefreshing(true);
+      else setLoading(true);
+      setOfflineNote(null);
 
-      setLoadingBrowse(true);
-      setSearchError(null);
       try {
-        let response: DiscoveryResponse;
+        let res: DiscoveryResponse;
         try {
-          response = await fetchDiscovery(
-            {
-              books: seeds,
-              limit: 10,
-              popularLimit: 8,
-              refreshSeed: effectiveSeed,
-            },
+          res = await fetchDiscovery(
+            { books: seeds, limit: 16, popularLimit: 8, refreshSeed: seedValue },
             controller.signal
           );
-        } catch (error) {
-          if (
-            error instanceof ApiError &&
-            (error.status === 404 || error.status === 405)
-          ) {
-            response = await runClientFallbackDiscovery(
-              seeds,
-              effectiveSeed,
-              controller.signal
-            );
-          } else {
-            throw error;
-          }
+        } catch {
+          res = await runClientFallbackDiscovery(seeds, seedValue, controller.signal);
         }
-
         if (controller.signal.aborted) return;
-        setRecommendations(response.recommendations);
-        setPopular(response.popular);
-        setTasteProfile(response.profile);
-        if (response.suggestedGenres.length > 0) {
-          setSuggestedGenres(response.suggestedGenres.slice(0, 8));
+        setData(res);
+        await setCachedDiscovery(res);
+      } catch {
+        if (!controller.signal.aborted) {
+          setOfflineNote('Showing cached picks — connect to refresh.');
         }
-      } catch (error) {
-        if (error instanceof Error && error.name === 'AbortError') return;
-        setSearchError(
-          error instanceof ApiError
-            ? error.message
-            : error instanceof Error
-              ? error.message
-              : 'Could not load discovery.'
-        );
       } finally {
         if (!controller.signal.aborted) {
-          setLoadingBrowse(false);
+          setLoading(false);
+          setRefreshing(false);
         }
       }
     },
-    [refreshSeed]
+    [seeds]
   );
 
-  const runSearch = useCallback(async (raw: string) => {
-    const q = raw.trim();
-    if (q.length < 2) {
-      setSearchResults([]);
-      setSearchError(null);
-      return;
-    }
-
-    searchAbortRef.current?.abort();
-    const controller = new AbortController();
-    searchAbortRef.current = controller;
-
-    setSearching(true);
-    setSearchError(null);
-    try {
-      const response = await searchCatalog(q, 16, controller.signal);
-      if (controller.signal.aborted) return;
-      setSearchResults(response.results);
-    } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') return;
-      setSearchError(
-        error instanceof ApiError
-          ? error.message
-          : error instanceof Error
-            ? error.message
-            : 'Catalog search failed.'
-      );
-      setSearchResults([]);
-    } finally {
-      if (!controller.signal.aborted) {
-        setSearching(false);
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      const [cached, dismissedKeys] = await Promise.all([
+        getCachedDiscovery(),
+        getDismissedDiscoveryKeys(),
+      ]);
+      if (!live) return;
+      setDismissed(dismissedKeys);
+      if (cached) {
+        setData(cached);
       }
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!ready) return;
-    void loadBrowse();
-    return () => browseAbortRef.current?.abort();
-  }, [ready, tasteKey, loadBrowse]);
-
-  useEffect(() => {
-    if (!searchOpen) return;
-    const q = query.trim();
-    if (q.length < 2) {
-      setSearchResults([]);
-      return;
-    }
-    const timer = setTimeout(() => {
-      void runSearch(q);
-    }, 350);
-    return () => clearTimeout(timer);
-  }, [query, searchOpen, runSearch]);
-
-  useEffect(() => {
+      void loadDiscovery(0);
+    })();
     return () => {
-      browseAbortRef.current?.abort();
-      searchAbortRef.current?.abort();
+      live = false;
+      abortRef.current?.abort();
     };
-  }, []);
+  }, [loadDiscovery]);
 
-  function toggleSearch() {
-    setSearchOpen((open) => {
-      if (open) {
-        setQuery('');
-        setSearchResults([]);
-        setSearchError(null);
-      }
-      return !open;
+  async function handlePromptSearch(queryOverride?: string) {
+    const q = (queryOverride ?? prompt).trim();
+    if (!q) {
+      setSearchResults(null);
+      return;
+    }
+    setSearching(true);
+    setOfflineNote(null);
+    try {
+      const res = await searchCatalog(q, 12);
+      setSearchResults(res.results);
+    } catch {
+      setOfflineNote('Search requires a network connection.');
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  async function handleDismiss(pick: DiscoveryRecommendation) {
+    const isbn = candidateIsbn(pick);
+    const key = isbn || candidateKey(pick);
+    const next = await addDismissedDiscoveryKey(key);
+    setDismissed(next);
+  }
+
+  async function handleAddWishlist(item: CatalogSearchCandidate) {
+    const key = candidateKey(item);
+    const isbn = candidateIsbn(item) || `DISC-${Date.now()}`;
+    setAddingKey(key);
+    try {
+      await createLocalBook(isbn, {
+        Title: item.title,
+        Author: item.author,
+        Description: item.description,
+        Thumbnail: item.coverUrl,
+        Genre: item.genre,
+        Status: 'To-Buy',
+      });
+      await refresh();
+    } catch (err) {
+      Alert.alert('Could not add', err instanceof Error ? err.message : 'Try again.');
+    } finally {
+      setAddingKey(null);
+    }
+  }
+
+  const visiblePicks = useMemo(() => {
+    const list = data?.recommendations ?? [];
+    const dismissedSet = new Set(dismissed);
+    return list.filter((pick) => {
+      const isbn = candidateIsbn(pick);
+      const key = candidateKey(pick);
+      if (dismissedSet.has(key) || (isbn && dismissedSet.has(isbn))) return false;
+      if (isBookInLibrary(pick, exclusionIndex)) return false;
+      return true;
     });
-  }
-
-  function openGenre(genre: string) {
-    setSearchOpen(true);
-    setQuery(genre);
-    void runSearch(genre);
-  }
-
-  function triggerFreshPicks() {
-    const nextSeed = refreshSeed + 1;
-    setRefreshSeed(nextSeed);
-    return loadBrowse(nextSeed);
-  }
-
-  function openCandidate(candidate: DiscoverySelectableBook) {
-    setDiscoverySelection(candidate);
-    router.push('/discovery-preview');
-  }
-
-  const showSearchMode = searchOpen && query.trim().length > 0;
-  const tasteContext = useMemo(
-    () => formatTasteContext(tasteProfile),
-    [tasteProfile]
-  );
+  }, [data?.recommendations, dismissed, exclusionIndex]);
 
   return (
-    <ScrollView
-      style={styles.root}
-      contentContainerStyle={{
-        paddingTop: insets.top + 12,
-        paddingBottom: insets.bottom + 100,
-      }}
-      keyboardShouldPersistTaps="handled"
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={() => {
-            setRefreshing(true);
-            const task = showSearchMode
-              ? runSearch(query)
-              : triggerFreshPicks();
-            void task.finally(() => setRefreshing(false));
-          }}
-          tintColor={ACCENT}
-          colors={[ACCENT]}
-        />
-      }>
-      <View style={styles.headerPad}>
-        <ScreenHeader
-          title="Discovery"
-          searchOpen={searchOpen}
-          searchQuery={query}
-          searchPlaceholder="Search by ISBN, title, or author…"
-          onToggleSearch={toggleSearch}
-          onChangeQuery={setQuery}
-          onSubmitSearch={() => void runSearch(query)}
-        />
-      </View>
-
-      {searchError && showSearchMode ? (
-        <Text style={[styles.error, styles.pad]}>{searchError}</Text>
-      ) : null}
-
-      {showSearchMode ? (
-        <View style={styles.pad}>
-          {searching ? (
-            <View style={styles.inlineLoading}>
-              <ActivityIndicator color={ACCENT} />
-              <Text style={styles.muted}>Searching catalog…</Text>
-            </View>
-          ) : visibleSearchResults.length === 0 ? (
-            <Text style={styles.muted}>
-              {searchResults.length > 0
-                ? 'All matching books are already in your library.'
-                : 'No catalog matches.'}
-            </Text>
-          ) : (
-            visibleSearchResults.map((candidate) => (
-              <CatalogRow
-                key={candidateKey(candidate)}
-                candidate={candidate}
-                onAdd={() => openCandidate(candidate)}
-                onPress={() => openCandidate(candidate)}
-              />
-            ))
-          )}
+    <View style={styles.root}>
+      {/* Header */}
+      <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
+        <View style={styles.headerRow}>
+          <View>
+            <Text style={styles.title}>Discover</Text>
+            <Text style={styles.subtitle}>SHELF-SEEDED & OFFLINE-CACHED</Text>
+          </View>
+          <Pressable
+            onPress={() => {
+              const nextSeed = refreshSeed + 1;
+              setRefreshSeed(nextSeed);
+              void loadDiscovery(nextSeed, true);
+            }}
+            style={({ pressed }) => [styles.refreshBtn, pressed && styles.pressed]}>
+            <Text style={styles.refreshBtnText}>Refresh</Text>
+          </Pressable>
         </View>
-      ) : (
-        <>
-          {loadingBrowse ? (
-            <View style={styles.inlineLoading}>
-              <ActivityIndicator color={ACCENT} />
-              <Text style={styles.muted}>Finding books for your shelf…</Text>
-            </View>
-          ) : null}
 
-          {!loadingBrowse && searchError ? (
-            <Pressable
-              onPress={() => void loadBrowse()}
-              style={[styles.errorBanner, styles.pad]}>
-              <Text style={styles.error}>{searchError}</Text>
-              <Text style={styles.muted}>Tap to retry</Text>
+        {/* Prompt Bar */}
+        <View style={styles.promptBar}>
+          <SymbolView
+            name={{ ios: 'sparkles', android: 'explore', web: 'explore' }}
+            tintColor={colors.cobalt}
+            size={16}
+          />
+          <TextInput
+            value={prompt}
+            onChangeText={(text) => {
+              setPrompt(text);
+              if (!text.trim()) setSearchResults(null);
+            }}
+            placeholder="Search author, series, or topic…"
+            placeholderTextColor={colors.subtle}
+            style={styles.promptInput}
+            returnKeyType="search"
+            onSubmitEditing={() => void handlePromptSearch()}
+          />
+          {searching ? (
+            <ActivityIndicator size="small" color={colors.cobalt} />
+          ) : prompt.trim().length > 0 ? (
+            <Pressable onPress={() => void handlePromptSearch()}>
+              <Text style={styles.goText}>GO</Text>
             </Pressable>
           ) : null}
+        </View>
+      </View>
+      <Hairline />
 
-          {visibleRecommendations.length > 0 ? (
-            <Section
-              title={
-                tasteProfile?.mode === 'personalized'
-                  ? 'Recommended for you'
-                  : 'Top picks'
-              }
-              trailing={
-                <Pressable
-                  accessibilityRole="button"
-                  hitSlop={8}
-                  onPress={() => void triggerFreshPicks()}>
-                  <Text style={styles.linkText}>Refresh</Text>
-                </Pressable>
-              }>
-              {tasteContext ? (
-                <Text style={[styles.sectionContext, styles.pad]}>
-                  {tasteContext}
-                </Text>
-              ) : null}
-              <View style={styles.pad}>
-                {visibleRecommendations.map((candidate) => (
-                  <CatalogRow
-                    key={candidateKey(candidate)}
-                    candidate={candidate}
-                    reason={candidate.reason}
-                    onAdd={() => openCandidate(candidate)}
-                    onPress={() => openCandidate(candidate)}
-                  />
-                ))}
-              </View>
-            </Section>
-          ) : null}
-
-          {visiblePopular.length > 0 ? (
-            <Section title="Popular books">
-              <View style={styles.pad}>
-                {visiblePopular.map((candidate) => (
-                  <CatalogRow
-                    key={candidateKey(candidate)}
-                    candidate={candidate}
-                    reason={candidate.reason}
-                    onAdd={() => openCandidate(candidate)}
-                    onPress={() => openCandidate(candidate)}
-                  />
-                ))}
-              </View>
-            </Section>
-          ) : null}
-
-          <Section title="Explore genres">
-            <View style={styles.pad}>
-              {suggestedGenres.map((genre) => {
-                const local = localByGenre.get(genre);
-                const covers = local?.covers ?? [];
-                const relatedFrom = adjacentSourceByGenre.get(genre);
-                const hint = local
-                  ? `${local.count} ${local.count === 1 ? 'book' : 'books'} on your shelf`
-                  : relatedFrom
-                    ? `Related to ${relatedFrom}`
-                    : 'Browse catalog';
-
-                return (
-                  <Pressable
-                    key={genre}
-                    accessibilityRole="button"
-                    onPress={() => openGenre(genre)}
-                    style={({ pressed }) => [
-                      styles.listCard,
-                      pressed && styles.pressed,
-                    ]}>
-                    <CoverStack
-                      covers={
-                        covers.length > 0
-                          ? covers
-                          : [{ key: genre, uri: null }]
-                      }
-                      max={3}
-                      size="md"
-                    />
-                    <View style={styles.listMeta}>
-                      <Text style={styles.listName}>{genre}</Text>
-                      <Text style={styles.listHint}>{hint}</Text>
-                    </View>
-                    <SymbolView
-                      name={{
-                        ios: 'chevron.right',
-                        android: 'chevron_right',
-                        web: 'chevron_right',
-                      }}
-                      tintColor={MUTED}
-                      size={18}
-                    />
-                  </Pressable>
-                );
-              })}
-            </View>
-          </Section>
-        </>
-      )}
-    </ScrollView>
-  );
-}
-
-function CatalogRow({
-  candidate,
-  reason,
-  onAdd,
-  onPress,
-}: {
-  candidate: CatalogSearchCandidate;
-  reason?: string;
-  onAdd: () => void;
-  onPress: () => void;
-}) {
-  const isbn = candidateIsbn(candidate);
-  const ratingText =
-    typeof candidate.averageRating === 'number' && candidate.averageRating > 0
-      ? `${candidate.averageRating.toFixed(1)}★`
-      : null;
-
-  const subtitle = reason
-    ? [reason, ratingText].filter(Boolean).join(' · ')
-    : [isbn ? `ISBN ${isbn}` : null, candidate.genre, ratingText]
-        .filter(Boolean)
-        .join(' · ');
-
-  return (
-    <BookRow
-      title={candidate.title}
-      author={candidate.author || candidate.authors?.join(', ')}
-      coverUrl={candidate.coverUrl}
-      subtitle={subtitle || undefined}
-      onPress={onPress}
-      trailing={
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Add ${candidate.title} to Wishlist`}
-          hitSlop={8}
-          onPress={onAdd}
-          style={({ pressed }) => [styles.addBtn, pressed && styles.pressed]}>
-          <SymbolView
-            name={{
-              ios: 'plus',
-              android: 'add',
-              web: 'add',
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: 36 + insets.bottom },
+        ]}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              const nextSeed = refreshSeed + 1;
+              setRefreshSeed(nextSeed);
+              void loadDiscovery(nextSeed, true);
             }}
-            tintColor={ON_ACCENT}
-            size={18}
+            tintColor={colors.cobalt}
           />
-        </Pressable>
-      }
-    />
+        }>
+        {offlineNote ? (
+          <View style={styles.noticeBox}>
+            <Text style={styles.noticeText}>{offlineNote}</Text>
+          </View>
+        ) : null}
+
+        {/* Search Results (when prompt submitted) */}
+        {searchResults ? (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionKicker}>
+                SEARCH RESULTS ({searchResults.length})
+              </Text>
+              <Pressable
+                onPress={() => {
+                  setPrompt('');
+                  setSearchResults(null);
+                }}>
+                <Text style={styles.clearLink}>CLEAR</Text>
+              </Pressable>
+            </View>
+            {searchResults.map((item, idx) => {
+              const key = candidateKey(item);
+              const inLib = isBookInLibrary(item, exclusionIndex);
+              return (
+                <View key={key}>
+                  {idx > 0 ? <Hairline /> : null}
+                  <View style={styles.pickRow}>
+                    <BookCover
+                      uri={item.coverUrl}
+                      title={item.title}
+                      author={item.author}
+                      width={56}
+                      height={84}
+                    />
+                    <View style={styles.pickMeta}>
+                      <Text style={styles.pickTitle} numberOfLines={2}>
+                        {item.title}
+                      </Text>
+                      <Text style={styles.pickAuthor} numberOfLines={1}>
+                        {item.author}
+                      </Text>
+                      <View style={styles.pickActions}>
+                        <Pressable
+                          disabled={inLib || addingKey === key}
+                          onPress={() => void handleAddWishlist(item)}
+                          style={({ pressed }) => [
+                            inLib ? styles.addedBtn : styles.wishlistBtn,
+                            pressed && styles.pressed,
+                          ]}>
+                          <Text
+                            style={
+                              inLib ? styles.addedBtnText : styles.wishlistBtnText
+                            }>
+                            {inLib
+                              ? 'On Shelf'
+                              : addingKey === key
+                                ? 'Adding…'
+                                : '+ Wishlist'}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  </View>
+                </View>
+              );
+            })}
+            <Hairline style={styles.sectionDivider} />
+          </View>
+        ) : null}
+
+        {/* Series & Author Radar */}
+        {radarAuthors.length > 0 ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionKicker}>SERIES & AUTHOR RADAR</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.radarStrip}>
+              {radarAuthors.map((author) => (
+                <StatusPill
+                  key={author.name}
+                  label={`${author.name} (${author.count})`}
+                  variant="outline"
+                  onPress={() => {
+                    setPrompt(author.name);
+                    void handlePromptSearch(author.name);
+                  }}
+                />
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
+
+        <Hairline style={styles.sectionDivider} />
+
+        {/* Shelf-Seeded Picks */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionKicker}>SHELF-SEEDED PICKS</Text>
+            {data?.generatedAt ? (
+              <Text style={styles.monoMuted}>
+                CACHED {data.generatedAt.slice(0, 10)}
+              </Text>
+            ) : null}
+          </View>
+
+          {loading && visiblePicks.length === 0 ? (
+            <View style={styles.loadingBox}>
+              <ActivityIndicator color={colors.cobalt} />
+              <Text style={styles.monoMuted}>CURATING FROM YOUR SHELF…</Text>
+            </View>
+          ) : visiblePicks.length === 0 ? (
+            <View style={styles.emptyBox}>
+              <Text style={styles.emptyText}>
+                Add a few books to your shelf or tap Refresh to load recommendations.
+              </Text>
+            </View>
+          ) : (
+            visiblePicks.map((pick, idx) => {
+              const key = candidateKey(pick);
+              return (
+                <View key={key}>
+                  {idx > 0 ? <Hairline /> : null}
+                  <View style={styles.pickRow}>
+                    <BookCover
+                      uri={pick.coverUrl}
+                      title={pick.title}
+                      author={pick.author}
+                      width={60}
+                      height={90}
+                    />
+                    <View style={styles.pickMeta}>
+                      <View style={styles.pickTopRow}>
+                        <Text style={styles.pickTitle} numberOfLines={2}>
+                          {pick.title}
+                        </Text>
+                        <Pressable
+                          accessibilityLabel="Dismiss recommendation"
+                          onPress={() => void handleDismiss(pick)}
+                          style={({ pressed }) => [styles.dismissBtn, pressed && styles.pressed]}>
+                          <Text style={styles.dismissText}>×</Text>
+                        </Pressable>
+                      </View>
+                      <Text style={styles.pickAuthor} numberOfLines={1}>
+                        {pick.author}
+                      </Text>
+                      {pick.reason ? (
+                        <Text style={styles.reasonText} numberOfLines={2}>
+                          {pick.reason}
+                        </Text>
+                      ) : null}
+                      <View style={styles.pickActions}>
+                        <Pressable
+                          disabled={addingKey === key}
+                          onPress={() => void handleAddWishlist(pick)}
+                          style={({ pressed }) => [
+                            styles.wishlistBtn,
+                            pressed && styles.pressed,
+                          ]}>
+                          <Text style={styles.wishlistBtnText}>
+                            {addingKey === key ? 'Adding…' : '+ Wishlist'}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  </View>
+                </View>
+              );
+            })
+          )}
+        </View>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: PAPER,
+    backgroundColor: colors.background,
   },
-  headerPad: {
-    paddingHorizontal: 20,
+  header: {
+    paddingHorizontal: spacing.md,
+    paddingBottom: 12,
+    gap: 12,
   },
-  pad: {
-    paddingHorizontal: 20,
+  headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
   },
-  inlineLoading: {
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 28,
+  title: {
+    fontFamily: fonts.serifBold,
+    fontSize: 30,
+    lineHeight: 34,
+    color: colors.ink,
   },
-  sectionContext: {
-    fontSize: 13,
-    color: MUTED,
-    marginTop: -8,
-    marginBottom: 12,
-    lineHeight: 18,
+  subtitle: {
+    fontFamily: fonts.monoRegular,
+    fontSize: 10,
+    letterSpacing: 0.8,
+    color: colors.muted,
+    marginTop: 2,
   },
-  muted: {
-    fontSize: 15,
-    color: MUTED,
-    lineHeight: 22,
-  },
-  error: {
-    fontSize: 14,
-    color: '#8B3A3A',
-    marginBottom: 4,
-  },
-  errorBanner: {
-    backgroundColor: '#FDF5F5',
-    borderRadius: 12,
+  refreshBtn: {
     borderWidth: 1,
-    borderColor: '#E5C4C4',
-    padding: 14,
-    marginBottom: 16,
+    borderColor: colors.ink,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
-  listCard: {
+  refreshBtnText: {
+    fontFamily: fonts.monoMedium,
+    fontSize: 11,
+    color: colors.ink,
+  },
+  promptBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    backgroundColor: CARD,
-    borderRadius: 16,
+    gap: 8,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: BORDER,
-    padding: 14,
-    marginBottom: 10,
-    shadowColor: '#2C2416',
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 1,
+    borderColor: colors.hairline,
+    paddingHorizontal: 12,
+    height: 42,
   },
-  listMeta: {
+  promptInput: {
     flex: 1,
-    minWidth: 0,
-    gap: 2,
+    fontFamily: fonts.sansRegular,
+    fontSize: 14,
+    color: colors.ink,
   },
-  listName: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: INK,
+  goText: {
+    fontFamily: fonts.monoSemiBold,
+    fontSize: 11,
+    color: colors.cobalt,
   },
-  listHint: {
+  scroll: {
+    flex: 1,
+  },
+  content: {
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
+    gap: 16,
+  },
+  noticeBox: {
+    backgroundColor: colors.surface,
+    borderLeftWidth: 2,
+    borderLeftColor: colors.cobalt,
+    padding: 10,
+  },
+  noticeText: {
+    fontFamily: fonts.sansRegular,
+    fontSize: 12,
+    color: colors.ink,
+  },
+  section: {
+    gap: 10,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  sectionKicker: {
+    fontFamily: fonts.monoMedium,
+    fontSize: 11,
+    letterSpacing: 1,
+    color: colors.muted,
+  },
+  clearLink: {
+    fontFamily: fonts.monoSemiBold,
+    fontSize: 11,
+    color: colors.cobalt,
+  },
+  radarStrip: {
+    gap: 8,
+    paddingRight: 16,
+  },
+  sectionDivider: {
+    marginVertical: 4,
+  },
+  loadingBox: {
+    paddingVertical: 32,
+    alignItems: 'center',
+    gap: 10,
+  },
+  emptyBox: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    padding: spacing.lg,
+  },
+  emptyText: {
+    fontFamily: fonts.sansRegular,
     fontSize: 13,
-    color: MUTED,
+    lineHeight: 19,
+    color: colors.muted,
+    textAlign: 'center',
   },
-  addBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: ACCENT,
+  pickRow: {
+    flexDirection: 'row',
+    gap: 12,
+    paddingVertical: 14,
+  },
+  pickMeta: {
+    flex: 1,
+    gap: 4,
+  },
+  pickTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  pickTitle: {
+    flex: 1,
+    fontFamily: fonts.serifSemiBold,
+    fontSize: 17,
+    lineHeight: 22,
+    color: colors.ink,
+  },
+  dismissBtn: {
+    width: 26,
+    height: 26,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.hairline,
+  },
+  dismissText: {
+    fontFamily: fonts.monoRegular,
+    fontSize: 16,
+    lineHeight: 18,
+    color: colors.muted,
+  },
+  pickAuthor: {
+    fontFamily: fonts.sansRegular,
+    fontSize: 13,
+    color: colors.muted,
+  },
+  reasonText: {
+    fontFamily: fonts.sansRegular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: colors.ink,
+  },
+  pickActions: {
+    flexDirection: 'row',
+    marginTop: 6,
+  },
+  wishlistBtn: {
+    backgroundColor: colors.ink,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  wishlistBtnText: {
+    fontFamily: fonts.monoSemiBold,
+    fontSize: 11,
+    color: colors.onInk,
+  },
+  addedBtn: {
+    borderWidth: 1,
+    borderColor: colors.hairline,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  addedBtnText: {
+    fontFamily: fonts.monoMedium,
+    fontSize: 11,
+    color: colors.muted,
+  },
+  monoMuted: {
+    fontFamily: fonts.monoRegular,
+    fontSize: 11,
+    color: colors.muted,
   },
   pressed: {
-    opacity: 0.9,
-  },
-  linkText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: ACCENT,
+    opacity: 0.72,
   },
 });

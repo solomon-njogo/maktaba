@@ -1,5 +1,21 @@
-export type BookStatus = "Reading" | "Done" | "TBR" | "To-Buy";
+export type BookStatus = "Reading" | "Done" | "TBR" | "To-Buy" | "DNF";
 export type BorrowedFlag = "Yes" | "No";
+export type BookFormat = "Hardcover" | "Paperback" | "Ebook" | "Audiobook";
+
+export interface BookNote {
+  id: string;
+  type: "note" | "quote";
+  page?: number;
+  content: string;
+  createdAt: string;
+}
+
+export interface LoanRecord {
+  id: string;
+  borrower: string;
+  borrowedOn: string;
+  returnedOn: string;
+}
 
 export interface AirtableBook {
   id: string;
@@ -89,6 +105,13 @@ export interface FormattedBookResponse {
   Description?: string;
   Thumbnail?: string;
   coverUrl?: string;
+  TotalPages?: number;
+  CurrentPage?: number;
+  Format?: BookFormat;
+  Notes?: BookNote[];
+  RereadCount?: number;
+  RereadDates?: string[];
+  LoanHistory?: LoanRecord[];
   inLibrary: boolean;
 }
 
@@ -106,6 +129,13 @@ export interface BookUpdatePayload {
   BorrowedBy?: string;
   BorrowedOn?: string;
   BorrowedUntil?: string;
+  TotalPages?: number;
+  CurrentPage?: number;
+  Format?: BookFormat;
+  Notes?: BookNote[];
+  RereadCount?: number;
+  RereadDates?: string[];
+  LoanHistory?: LoanRecord[];
 }
 
 export type BookCreatePayload = BookUpdatePayload;

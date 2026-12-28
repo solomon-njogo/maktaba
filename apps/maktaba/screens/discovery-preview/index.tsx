@@ -26,12 +26,13 @@ import type { BookStatus, CatalogSearchCandidate } from '@/types/books';
 
 const STATUS_ROUTES: Record<
   BookStatus,
-  '/wishlist' | '/tbr' | '/reading' | '/done'
+  '/wishlist' | '/tbr' | '/reading' | '/done' | '/library'
 > = {
   'To-Buy': '/wishlist',
   TBR: '/tbr',
   Reading: '/reading',
   Done: '/done',
+  DNF: '/library',
 };
 
 function cleanClientDescription(raw: unknown): string | undefined {

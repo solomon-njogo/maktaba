@@ -1,16 +1,30 @@
+import { useEffect } from 'react';
+import {
+  BodoniModa_400Regular,
+  BodoniModa_600SemiBold,
+  BodoniModa_700Bold,
+} from '@expo-google-fonts/bodoni-moda';
+import {
+  Inter_400Regular,
+  Inter_500Medium,
+  Inter_600SemiBold,
+  Inter_700Bold,
+} from '@expo-google-fonts/inter';
+import {
+  JetBrainsMono_400Regular,
+  JetBrainsMono_500Medium,
+  JetBrainsMono_600SemiBold,
+} from '@expo-google-fonts/jetbrains-mono';
 import { useFonts } from 'expo-font';
 import { Stack, ThemeProvider, type Theme } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-reanimated';
 
-import Colors from '@/constants/Colors';
 import { LibraryProvider } from '@/components/library-provider';
+import Colors from '@/constants/Colors';
 
-export {
-  ErrorBoundary,
-} from 'expo-router';
+export { ErrorBoundary } from 'expo-router';
 
 export const unstable_settings = {
   anchor: '(tabs)',
@@ -27,24 +41,31 @@ const MaktabaTheme: Theme = {
     notification: Colors.light.tint,
   },
   fonts: {
-    regular: { fontFamily: 'System', fontWeight: '400' },
-    medium: { fontFamily: 'System', fontWeight: '500' },
-    bold: { fontFamily: 'System', fontWeight: '600' },
-    heavy: { fontFamily: 'System', fontWeight: '700' },
+    regular: { fontFamily: 'Inter_400Regular', fontWeight: '400' },
+    medium: { fontFamily: 'Inter_500Medium', fontWeight: '500' },
+    bold: { fontFamily: 'Inter_600SemiBold', fontWeight: '600' },
+    heavy: { fontFamily: 'Inter_700Bold', fontWeight: '700' },
   },
 };
 
 export default function RootLayout() {
-  // SpaceMono is only used on the design-system screen. Holding the native
-  // splash until it loads leaves the launch screen up forever when the asset
-  // request fails or never settles (including after an OTA).
   const [, error] = useFonts({
+    BodoniModa_400Regular,
+    BodoniModa_600SemiBold,
+    BodoniModa_700Bold,
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+    JetBrainsMono_400Regular,
+    JetBrainsMono_500Medium,
+    JetBrainsMono_600SemiBold,
     SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'),
   });
 
   useEffect(() => {
     if (error) {
-      console.warn('SpaceMono failed to load. Continuing with system fonts.', error);
+      console.warn('Editorial fonts failed to load. Continuing with system fonts.', error);
     }
   }, [error]);
 
@@ -61,6 +82,7 @@ export default function RootLayout() {
               headerStyle: { backgroundColor: Colors.light.background },
               headerTintColor: Colors.light.text,
               contentStyle: { backgroundColor: Colors.light.background },
+              headerShadowVisible: false,
               gestureEnabled: true,
               fullScreenGestureEnabled: true,
             }}>
@@ -68,26 +90,45 @@ export default function RootLayout() {
             <Stack.Screen
               name="add"
               options={{
-                title: 'Add',
+                title: 'Add Book',
                 presentation: 'modal',
-                headerShown: true,
+                headerShown: false,
+              }}
+            />
+            <Stack.Screen
+              name="add-note"
+              options={{
+                title: 'Add Note',
+                presentation: 'modal',
+                headerShown: false,
               }}
             />
             <Stack.Screen name="reading" options={{ title: 'Reading' }} />
-            <Stack.Screen name="tbr" options={{ title: 'TBR' }} />
-            <Stack.Screen name="done" options={{ title: 'Done' }} />
+            <Stack.Screen name="tbr" options={{ title: 'Unread' }} />
+            <Stack.Screen name="done" options={{ title: 'Finished' }} />
             <Stack.Screen name="wishlist" options={{ title: 'Wishlist' }} />
             <Stack.Screen name="to-buy" options={{ title: 'Wishlist' }} />
-            <Stack.Screen name="borrowed" options={{ title: 'Borrowed' }} />
+            <Stack.Screen
+              name="borrowed"
+              options={{ title: 'Lent Out', headerShown: false }}
+            />
+            <Stack.Screen
+              name="lent"
+              options={{ title: 'Lent Out', headerShown: false }}
+            />
+            <Stack.Screen
+              name="stats"
+              options={{ title: 'Reading Stats', headerShown: false }}
+            />
             <Stack.Screen
               name="books/[isbn]"
               options={{
                 title: '',
                 headerShown: false,
                 presentation: 'formSheet',
-                sheetAllowedDetents: [0.58, 1],
+                sheetAllowedDetents: [0.65, 1],
                 sheetGrabberVisible: true,
-                sheetCornerRadius: 28,
+                sheetCornerRadius: 20,
                 contentStyle: { backgroundColor: Colors.light.background },
               }}
             />
